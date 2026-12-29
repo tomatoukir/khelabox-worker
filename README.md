@@ -14,9 +14,7 @@ server.
   Chinese↔English and English↔Bangla (zh→bn pivots via English).
   True batching, 2 batches × 2 threads = all 4 cores of a small VPS,
   customer batches jump the queue (`X-Worker-Priority: 1`).
-  Measured on 4 CPU/8 GB: 10 titles ≈ 0.8–1.3 s, 60 titles ≈ 5 s.
-  LibreTranslate engine (`TRANSLATION_ENGINE=libre`, wrapper `POST :5003/translate`, batch10 split parallel, token auth; Argos `:5002` retained as fallback option), so existing clients
-  work unchanged.
+  Fastest default: Argos/CTranslate2 token-batching (`TRANSLATION_ENGINE=argos`, `:5002`, batch10 zh→en ≈0.57s, en→bn ≈0.35s on 4 CPU/8 GB). LibreTranslate (`TRANSLATION_ENGINE=libre`, wrapper `POST :5003/translate`) retained as fallback/admin option.
 - **External product-link extractor** — give it any public shop URL;
   it safely fetches the page (SSRF-guarded: public IPs only, redirect
   revalidation, size/time caps), finds the product photo/title

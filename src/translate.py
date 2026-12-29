@@ -171,7 +171,7 @@ def translate_batch(texts, src, tgt, priority):
     try:
         res = tr.translate_batch(
             [sp.encode(c, out_type=str) for c in flat],
-            beam_size=2, max_batch_size=32, batch_type="examples",
+            beam_size=2, max_batch_size=int(os.environ.get("TRANSLATE_TOKEN_BATCH","128")), batch_type="tokens",
             max_decoding_length=64, no_repeat_ngram_size=3,
             repetition_penalty=1.1)
     finally:
@@ -215,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/health", "/languages"):
             self.send_json(200, [{"code": c} for c in ("en", "zh", "bn")]
                            if self.path == "/languages"
-                           else {"ok": True, "engine": "argos-ct2-beam2",
+                           else {"ok": True, "engine": "argos-ct2-beam2-tok128",
                                  "stateless": True, "cores": CORES,
                                  "intraThreads": INTRA_THREADS,
                                  "interThreads": INTER_THREADS,
