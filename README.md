@@ -23,14 +23,16 @@ server.
   (og:image, twitter:image, JSON-LD, gallery scoring) and returns
   them so your main site can image-search the photo. Bot-walled pages
   return a clear error code + slug title for keyword fallback.
-- **Optional CloakBrowser capture fallback** — for **non-1688** links
+- **Optional browser capture fallback** — for **non-1688** links
   only (1688 links keep using your main site's 1688 API directly):
   when static extraction is blocked / finds no photo / times out, the
-  worker can render the page in CloakBrowser (stealth Chromium),
-  screenshot the product image, and return `imageBase64` (JPEG) +
-  rendered `imageUrl` to the main site, which prefers the base64
-  image in its existing 1688 image search (no temporary hosting
-  needed). Off unless installed (`--with-cloak`) with a license key;
+  worker can render the page in a real browser, screenshot the
+  product image, and return `imageBase64` (JPEG) + rendered
+  `imageUrl` to the main site, which prefers the base64 image in its
+  existing 1688 image search (no temporary hosting needed). Default
+  engine is **Patchright** (free, Apache-2.0 patched Playwright, **no
+  license key**); CloakBrowser (stealth Chromium, key required) is an
+  optional alternative engine. Off unless installed (`--with-browser`);
   the worker never calls 1688 or holds supplier credentials/budget.
 - **Optional supplier API proxy** (separate module, fail-closed) —
   forwards allowlisted supplier API calls with *your own* credential
@@ -50,6 +52,9 @@ server.
   health + update check. Stdlib-only, signed-cookie sessions, no state.
 - **Stateless by design** — no caches, no database, no shop data on
   the worker; only replaceable programs + public model downloads.
+  (Optional browser capture keeps a replaceable browser profile/
+  binaries under `/opt/shop-worker/` — no logins expected, safe to
+  delete; losing it loses nothing important.)
 
 ## Architecture
 
@@ -115,27 +120,38 @@ sudo PANEL_EMAIL=you@example.com bash install.sh --non-interactive
 
 Options: `--dry-run` (print plan), `--no-firewall`, `--skip-models`,
 `--non-interactive`, `--panel-email=`, `--panel-password=`,
-`--with-cloak` (optional capture fallback, below).
+`--with-browser` (optional capture fallback, below;
+`--with-cloak` is a deprecated alias that also installs CloakBrowser).
 
-### Optional: CloakBrowser capture for non-1688 links
+### Optional: browser capture for non-1688 links (Patchright, free)
 
 ```bash
-# 1. Get a free license key yourself from cloakbrowser.dev
-# 2. Put it in /etc/shop-worker/worker.env:
-#      CLOAKBROWSER_LICENSE_KEY=<your key>
-# 3. Install deps + package (pre-downloads the ~200MB binary only
-#    because the key is already present; installer never signs up):
-sudo bash install.sh --with-cloak
+# No license key, no signup. Installs Chromium deps/fonts/Xvfb +
+# Patchright into the venv and downloads the bundled Chromium:
+sudo bash install.sh --with-browser
 ```
 
-Without the key (or without `--with-cloak`) capture stays off and
-everything else works stdlib-only as before. Notes: binary cache is
-`/opt/shop-worker/cloak-cache` (replaceable, ~200MB); headless by
-default — headed mode (`CLOAK_HEADLESS=0`) needs Xvfb (installed by
-`--with-cloak`, wrap the service with `xvfb-run` or set `DISPLAY`);
-CJK/Noto fonts are installed so product pages render correctly;
-one capture at a time (free-tier session limit). Docker:
-`WITH_CLOAK=1 docker compose up -d --build` with the key in `.env`.
+Without `--with-browser` capture stays off and everything else works
+stdlib-only as before. Notes: Patchright patches Playwright driver/CDP
+automation leaks but does **not** spoof fingerprints — we inject no
+custom user-agent/headers/fingerprint JS. Best results: headed mode
+(the installer wraps the API service in `xvfb-run`, so headed is the
+default on the VPS; `BROWSER_HEADLESS=1` forces headless), the
+persistent profile at `/opt/shop-worker/browser-profile`
+(replaceable, no login expected), and optionally real Google Chrome
+via `PATCHRIGHT_CHANNEL=chrome` if you install Chrome yourself.
+Bundled Chromium lives in `/opt/shop-worker/browsers`; CJK/Noto fonts
+are installed so product pages render correctly; one capture at a
+time. A datacenter IP can still be blocked — `BROWSER_PROXY`
+(residential) is the next lever. Docker:
+`WITH_BROWSER=1 docker compose up -d --build`.
+
+Optional CloakBrowser engine instead: get a free key yourself from
+cloakbrowser.dev, put `CLOAKBROWSER_LICENSE_KEY=<your key>` and
+`BROWSER_ENGINE=cloak` in `/etc/shop-worker/worker.env`, then
+`sudo bash install.sh --with-cloak` (deprecated alias: installs both
+engines; the ~200MB cloak binary pre-downloads only when a key is
+already present; installer never signs up).
 
 > Direct IP panel is HTTP, so the password is not encrypted in transit.
 > Use a trusted network or put HTTPS in front for production.
@@ -181,12 +197,17 @@ Branding/hosts/credentials are never hardcoded.
 | `PANEL_UNIT_*` | `shop-worker-*` | Existing-install systemd unit names for translate/api/queue/panel |
 | `PANEL_UPDATE_URL` | *(empty)* | Optional https version file for update checks |
 | `SUPPLIER_DAILY_BUDGET` | *(empty)* | Display only; real budget is sent by main server |
-| `ENABLE_CLOAK_FALLBACK` | *(unset = auto)* | Auto-on only if cloakbrowser installed + key set; `0` off, `1` explicit on |
-| `CLOAKBROWSER_LICENSE_KEY` | *(empty = capture off)* | Operator's CloakBrowser key; never logged/returned |
-| `CLOAK_HEADLESS` / `CLOAK_HUMANIZE` | `1` / `1` | Headed mode needs Xvfb/DISPLAY |
-| `CLOAK_TIMEOUT_S` | `35` | Capture deadline, clamped 5–90 |
-| `CLOAK_PROXY` | *(empty)* | Optional capture proxy (secret; never logged) |
-| `CLOAKBROWSER_CACHE_DIR` | `/opt/shop-worker/cloak-cache` | ~200MB binary cache, replaceable |
+| `BROWSER_ENGINE` | `patchright` | Capture engine: `patchright` (free, no key) or `cloak` |
+| `ENABLE_BROWSER_FALLBACK` | *(unset = auto)* | Auto-on when selected engine usable; `0` off, `1` explicit on. Legacy `ENABLE_CLOAK_FALLBACK` honored as alias |
+| `BROWSER_HEADLESS` | *(unset = auto)* | Unset: headed when `DISPLAY` exists (installer xvfb-run), else headless; `1` forces headless, `0` forces headed |
+| `BROWSER_TIMEOUT_S` | `35` | Capture deadline, clamped 5–90 (legacy `CLOAK_TIMEOUT_S` alias) |
+| `BROWSER_PROXY` | *(empty)* | Optional capture proxy (secret; never logged; legacy `CLOAK_PROXY` alias) |
+| `PATCHRIGHT_CHANNEL` | *(empty)* | Empty = bundled Chromium; `chrome` = real Google Chrome if installed |
+| `PATCHRIGHT_PROFILE_DIR` | `/opt/shop-worker/browser-profile` | Persistent browser profile, replaceable |
+| `PLAYWRIGHT_BROWSERS_PATH` | `/opt/shop-worker/browsers` | Downloaded Chromium binaries |
+| `CLOAKBROWSER_LICENSE_KEY` | *(empty = cloak off)* | Only for `BROWSER_ENGINE=cloak`; never logged/returned |
+| `CLOAK_HUMANIZE` | `1` | Cloak engine only |
+| `CLOAKBROWSER_CACHE_DIR` | `/opt/shop-worker/cloak-cache` | Cloak ~200MB binary cache, replaceable |
 
 ## API
 
@@ -197,7 +218,8 @@ Branding/hosts/credentials are never hardcoded.
 - `GET  :8788/health`
 - `POST :8788/extract-product` `{url, browserFallback?}` →
   `{ok, image, imageUrl, title, slugTitle, errorCode?, captureMethod?,
-  imageBase64?, imageContentType?}` (screenshot only from Cloak capture)
+  browserEngine?, imageBase64?, imageContentType?}` (screenshot only
+  from browser capture)
 - `POST :8788/supplier` `{url, reason, dailyBudget, usageTotal, usageCalls, ...}`
   → `{text, called, cached}` (optional module; see `docs/API.md`)
 
@@ -223,7 +245,7 @@ sudo bash uninstall.sh --purge       # also remove config + user
 bash scripts/healthcheck.sh
 python3 tests/test_smoke.py          # local mock: health, auth, fail-closed
 python3 tests/test_panel.py          # panel: login, masking, tests, logs
-python3 tests/test_cloak_capture.py  # fake cloakbrowser: fallback, SSRF guard
+python3 tests/test_browser_capture.py  # fake patchright/cloak: fallback, SSRF guard
 ```
 
 ## Troubleshooting
@@ -242,11 +264,13 @@ python3 tests/test_cloak_capture.py  # fake cloakbrowser: fallback, SSRF guard
   credential in worker.env (module is fail-closed by design).
 - **Extract returns blocked** — target shop is behind a bot wall;
   use the returned `slugTitle` for keyword search, ask the customer
-  to upload the photo, or enable the optional CloakBrowser capture
-  (`--with-cloak` + license key) for non-1688 links. Still blocked
-  with capture on usually means a captcha/login wall (reported, not
-  solved), a missing key/package, or a datacenter-IP block that
-  needs `CLOAK_PROXY` (residential) / headed mode under Xvfb.
+  to upload the photo, or enable the optional browser capture
+  (`--with-browser`, Patchright free/no key) for non-1688 links.
+  Still blocked with capture on usually means a captcha/login wall
+  (reported, not solved), a missing package/browser binary (re-run
+  `install.sh --with-browser`), or a datacenter-IP block that needs
+  `BROWSER_PROXY` (residential), headed mode under Xvfb (default via
+  the installer), or real Chrome (`PATCHRIGHT_CHANNEL=chrome`).
 - **Slow first translate** — models warm at boot; check RAM ≥ 4 GB.
 - **Worker VPS gone** — provision a new one, run the one command,
   copy the same token, repoint the tunnel. Nothing else to restore.

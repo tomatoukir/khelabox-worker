@@ -5,7 +5,10 @@ services:
     build:
       context: .
       args:
-        # Optional CloakBrowser capture: WITH_CLOAK=1 docker compose up --build
+        # Optional browser capture (Patchright, free/no key):
+        # WITH_BROWSER=1 docker compose up --build
+        # WITH_CLOAK=1 additionally installs the CloakBrowser engine.
+        WITH_BROWSER: "${WITH_BROWSER:-0}"
         WITH_CLOAK: "${WITH_CLOAK:-0}"
     restart: unless-stopped
     env_file: .env
@@ -17,8 +20,15 @@ services:
       - "127.0.0.1:8788:8788"
       - "127.0.0.1:8790:8790"
     volumes:
+      # Named volumes seed from the image on first use; after a
+      # Patchright/Chromium upgrade, remove the browsers volume to
+      # pick up the newly baked browser.
       - models:/opt/shop-worker/packages
+      - browsers:/opt/shop-worker/browsers
+      - browser-profile:/opt/shop-worker/browser-profile
       - cloak-cache:/opt/shop-worker/cloak-cache
 volumes:
   models:
+  browsers:
+  browser-profile:
   cloak-cache:

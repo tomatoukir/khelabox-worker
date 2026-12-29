@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.3.0
+- Browser capture fallback generalized (`src/browser_capture.py`;
+  `src/cloak_capture.py` is now a compatibility shim): **Patchright is
+  the free default engine** (Apache-2.0 patched Playwright, no license
+  key/signup), CloakBrowser remains optional via `BROWSER_ENGINE=cloak`
+  + `CLOAKBROWSER_LICENSE_KEY`. Same flow: non-1688 link, static first,
+  capture only on blocked/no-photo/timeout (or `browserFallback: true`),
+  product-element screenshot returned as `imageBase64` (preferred) +
+  `imageUrl` for the main site's existing 1688 image search; response
+  adds `browserEngine`, captureMethod is now
+  `patchright-element`/`patchright-viewport` (cloak-* preserved).
+  Patchright: persistent profile, headed under Xvfb by default via the
+  installer-wrapped API unit (`BROWSER_HEADLESS=1` forces headless),
+  optional real Chrome (`PATCHRIGHT_CHANNEL=chrome`), no custom
+  UA/headers/fingerprint injection. New env `BROWSER_ENGINE`,
+  `ENABLE_BROWSER_FALLBACK`, `BROWSER_HEADLESS`, `BROWSER_TIMEOUT_S`,
+  `BROWSER_PROXY`, `PATCHRIGHT_CHANNEL`, `PATCHRIGHT_PROFILE_DIR`,
+  `PLAYWRIGHT_BROWSERS_PATH`; legacy `ENABLE_CLOAK_FALLBACK`,
+  `CLOAK_TIMEOUT_S`, `CLOAK_PROXY`, `CLOAK_HEADLESS` honored as aliases.
+  Missing package/browser binary gracefully returns the static result.
+- `install.sh --with-browser` (Chromium deps/fonts/Xvfb + Patchright in
+  venv + Chromium download as shopworker, no key); `--with-cloak` is a
+  deprecated alias installing both engines (cloak binary only with an
+  existing key). Docker `WITH_BROWSER=1` build arg (`WITH_CLOAK=1`
+  legacy, both engines), browsers/profile volumes, Xvfb-wrapped API
+  service. Panel masks `BROWSER_PROXY`, extract test keeps
+  `browserEngine` and still strips `imageBase64`.
+- `tests/test_browser_capture.py` replaces `tests/test_cloak_capture.py`
+  (fake patchright + cloakbrowser, no network/browser download).
+
 ## 1.2.0
 - Optional CloakBrowser capture fallback for non-1688 product links
   (`src/cloak_capture.py`, lazy import; worker still stdlib-only

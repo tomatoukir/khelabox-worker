@@ -41,9 +41,10 @@ SSRF safety (the URL is customer-supplied, so treat it as hostile):
   - bot walls: by default a 401/403/429 (e.g. Cloudflare on ali2bd,
     verified 2026-12-29) returns errorCode "blocked" plus a
     slug-derived title so the site can keyword-search instead. ONLY
-    when the operator installs cloakbrowser + sets a license key (see
-    cloak_capture.py) does a blocked/no-photo/timeout non-1688 link
-    fall back to a rendered CloakBrowser capture, returning the
+    when the operator installs the browser capture fallback (see
+    browser_capture.py; Patchright by default, free/no key, or
+    CloakBrowser with a license key) does a blocked/no-photo/timeout
+    non-1688 link fall back to a rendered browser capture, returning the
     product imageUrl + a JPEG screenshot (imageBase64) for the main
     site to run its existing 1688 image search. 1688 links never use
     the browser (the main site's 1688 API path already handles them),
@@ -623,15 +624,17 @@ _FALLBACK_ERRORS = ("blocked", "no-photo", "timeout")
 def extract_product(url, browser_fallback=None):
     """Never raises. Returns the dict the site consumes.
 
-    Static extraction first. The optional CloakBrowser capture
-    (cloak_capture.py, lazy import) runs only for non-1688 hosts when
+    Static extraction first. The optional browser capture
+    (browser_capture.py, lazy import; Patchright default, CloakBrowser
+    optional) runs only for non-1688 hosts when
     static fails with blocked/no-photo/timeout, or when the caller
     explicitly forces it with browser_fallback=True; False disables
-    it for this request. When capture is unavailable (package/license
-    missing, disabled, 1688 host) the static result is returned
-    unchanged. A successful capture adds imageBase64 (JPEG screenshot,
-    preferred by the main site's 1688 image search), imageContentType
-    and captureMethod alongside the usual fields."""
+    it for this request. When capture is unavailable (package/binary
+    missing, cloak license missing, disabled, 1688 host) the static
+    result is returned unchanged. A successful capture adds
+    imageBase64 (JPEG screenshot, preferred by the main site's 1688
+    image search), imageContentType, captureMethod and browserEngine
+    alongside the usual fields."""
     result = _extract_static(url)
     if browser_fallback is False:
         return result
@@ -642,10 +645,11 @@ def extract_product(url, browser_fallback=None):
         return result
     host = (result.get("host") or "").lower()
     try:
-        from cloak_capture import capture_product, cloak_enabled, is_1688_host
+        from browser_capture import (browser_enabled, capture_product,
+                                     is_1688_host)
     except Exception:
         return result
-    if is_1688_host(host) or not cloak_enabled():
+    if is_1688_host(host) or not browser_enabled():
         return result
     try:
         captured = capture_product(url, slug=result.get("slugTitle", ""))
@@ -673,7 +677,7 @@ def handle_extract_request(body):
     """(status, obj) for POST /extract-product. Caller checks the
     worker token first (merged mode) — see module docstring.
     Optional body field browserFallback (bool): true forces the
-    CloakBrowser capture for non-1688 links, false disables it."""
+    browser capture for non-1688 links, false disables it."""
     if not isinstance(body, dict) or not str(body.get("url") or "").strip():
         return 400, {"ok": False, "errorCode": "invalid", "slugTitle": ""}
     fallback = body.get("browserFallback")
@@ -700,12 +704,17 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             try:
-                from cloak_capture import cloak_enabled
+                from browser_capture import (browser_enabled,
+                                             browser_engine, cloak_enabled)
+                browser = browser_enabled()
+                engine = browser_engine()
                 cloak = cloak_enabled()
             except Exception:
-                cloak = False
+                browser, engine, cloak = False, "", False
             self._send(200, {"ok": True, "engine": "extract-product",
-                             "stateless": True, "cloakFallback": cloak})
+                             "stateless": True, "browserFallback": browser,
+                             "browserEngine": engine,
+                             "cloakFallback": cloak})
         else:
             self._send(404, {"error": "not found"})
 

@@ -47,11 +47,14 @@ def panel_url(path):
     return base_path() + path
 SECRET_KEYS = ("WORKER_TOKEN", "PANEL_PASSWORD", "PANEL_TOKEN",
                "PANEL_SESSION_SECRET", "SUPPLIER_CREDENTIAL_VALUE",
-               "CLOAKBROWSER_LICENSE_KEY", "CLOAK_PROXY")
+               "CLOAKBROWSER_LICENSE_KEY", "CLOAK_PROXY", "BROWSER_PROXY")
 CONFIG_KEYS = ("PANEL_EMAIL", "WORKER_BIND", "WORKER_API_PORT", "TRANSLATE_PORT", "PANEL_BIND",
                "PANEL_PORT", "PANEL_BASE_PATH", "WORKER_TIMEZONE", "MAIN_SITE_URL", "TRANSLATE_URL",
                "ENABLE_SUPPLIER_PROXY", "SUPPLIER_CREDENTIAL_PARAM",
                "SUPPLIER_DAILY_BUDGET", "PANEL_ALLOW_RESTART",
+               "BROWSER_ENGINE", "ENABLE_BROWSER_FALLBACK",
+               "BROWSER_HEADLESS", "BROWSER_TIMEOUT_S",
+               "PATCHRIGHT_CHANNEL",
                "ENABLE_CLOAK_FALLBACK", "CLOAK_HEADLESS",
                "CLOAK_HUMANIZE", "CLOAK_TIMEOUT_S")
 TRANSLATE_PAIRS = {("zh", "en"), ("en", "bn"), ("en", "zh"), ("bn", "en")}
@@ -636,7 +639,7 @@ DASH = """<div class="shell">
 <label>Text <textarea id="ttext" rows="3" maxlength="500" placeholder="Text to translate"></textarea></label>
 <div class="row"><button onclick="testTranslate()">Translate</button></div><pre id="tout" hidden></pre></section>
 <section class="card"><h2>External Link Extractor</h2>
-<p class="hint">Paste another shop product link to extract its photo and title. Non-1688 links may use the CloakBrowser capture fallback when enabled; the screenshot itself is not shown here (hasScreenshot only).</p>
+<p class="hint">Paste another shop product link to extract its photo and title. Non-1688 links may use the browser capture fallback (Patchright by default) when enabled; the screenshot itself is not shown here (hasScreenshot only).</p>
 <label>Product URL <input id="eurl" type="url" placeholder="https://shop.example/product/1"></label>
 <div class="row"><button class="org" onclick="testExtract()">Extract photo / title</button></div><pre id="eout" hidden></pre>
 <h2 style="margin-top:22px">Health &amp; Update</h2><div id="upd" class="mut">Loading…</div>
@@ -648,7 +651,7 @@ DASH = """<div class="shell">
 <tr><td>Translation health</td><td><code>http://127.0.0.1:5002/health</code></td><td>GET</td><td><code>{ok:true}</code></td></tr>
 <tr><td>Translate batch</td><td><code>http://127.0.0.1:5002/translate</code></td><td>POST <code>{q:["玩具"],source:"zh",target:"en"}</code> · pairs zh-en, en-bn, en-zh, bn-en</td><td><code>{translatedText:["Toy"]}</code></td></tr>
 <tr><td>Worker API health</td><td><code>http://127.0.0.1:8788/health</code></td><td>GET</td><td>usage today, calls by reason, blocked, overflow</td></tr>
-<tr><td>External link extract</td><td><code>http://127.0.0.1:8788/extract-product</code></td><td>POST <code>{url:"https://shop.example/product/1"}</code></td><td><code>{ok,image,imageUrl,title,slugTitle,captureMethod?,imageBase64?}</code> or errorCode; panel strips imageBase64, shows hasScreenshot</td></tr>
+<tr><td>External link extract</td><td><code>http://127.0.0.1:8788/extract-product</code></td><td>POST <code>{url:"https://shop.example/product/1"}</code></td><td><code>{ok,image,imageUrl,title,slugTitle,captureMethod?,browserEngine?,imageBase64?}</code> or errorCode; panel strips imageBase64, shows hasScreenshot</td></tr>
 <tr><td>Supplier proxy</td><td><code>http://127.0.0.1:8788/proxy</code></td><td>POST supplier request + reason; credential added server-side</td><td>supplier JSON; 403 disabled, 429 budget</td></tr>
 <tr><td>Panel health</td><td><code>http://&lt;worker-ip&gt;:8790/health</code></td><td>GET, no login</td><td><code>{ok,service:"panel",version}</code></td></tr>
 </table></div>
@@ -902,7 +905,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_body(400, {"ok": False, "errorCode": "invalid",
                                             "error": "http(s) product URL required"})
             base = env("WORKER_API_URL", f"http://127.0.0.1:{env('WORKER_API_PORT', '8788')}")
-            # Cloak capture can take ~35s and returns a base64 screenshot
+            # Browser capture can take ~35s and returns a base64 screenshot
             # (up to ~2MB JSON); read it fully but never echo it to the panel.
             code, obj = http_json(base.rstrip("/") + "/extract-product", {"url": url},
                                   timeout=75, max_bytes=3_500_000)
@@ -910,6 +913,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_body(502, {"ok": False, "error": "API service unavailable"})
             keep = {k: obj.get(k) for k in ("ok", "image", "imageUrl", "title",
                                             "slugTitle", "errorCode", "captureMethod",
+                                            "browserEngine",
                                             "finalUrl", "host")
                     if obj.get(k) is not None}
             keep["hasScreenshot"] = bool(obj.get("imageBase64"))

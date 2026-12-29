@@ -1,8 +1,10 @@
-# OPTIONAL CloakBrowser capture fallback (non-1688 product links).
-# Not installed by default: install.sh --with-cloak, or Docker build
-# arg WITH_CLOAK=1. The worker runs stdlib-only without this.
-# First launch downloads the ~200MB stealth Chromium binary into
-# CLOAKBROWSER_CACHE_DIR; a CLOAKBROWSER_LICENSE_KEY (free key from
-# cloakbrowser.dev, obtained by the operator) must be set in
-# worker.env or capture stays off -- the worker never signs up.
+# OPTIONAL CloakBrowser engine for the browser capture fallback
+# (BROWSER_ENGINE=cloak; Patchright is the free default, see
+# requirements-browser.txt). Not installed by default:
+# install.sh --with-cloak, or Docker build arg WITH_CLOAK=1.
+# The worker runs stdlib-only without this. First launch downloads
+# the ~200MB stealth Chromium binary into CLOAKBROWSER_CACHE_DIR;
+# a CLOAKBROWSER_LICENSE_KEY (free key from cloakbrowser.dev,
+# obtained by the operator) must be set in worker.env or the cloak
+# engine stays off -- the worker never signs up.
 cloakbrowser

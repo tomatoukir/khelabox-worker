@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p /opt/shop-worker/packages /opt/shop-worker/cloak-cache
+mkdir -p /opt/shop-worker/packages /opt/shop-worker/browsers \
+         /opt/shop-worker/browser-profile /opt/shop-worker/browser-cache \
+         /opt/shop-worker/cloak-cache
 for url in $(grep -E '^https://' /opt/shop-worker/config/models.txt); do
   name="$(basename "$url" .argosmodel)"
   if [ ! -f "/opt/shop-worker/packages/$name/sentencepiece.model" ]; then
@@ -14,6 +16,14 @@ for url in $(grep -E '^https://' /opt/shop-worker/config/models.txt); do
   fi
 done
 export ARGOS_PACKAGES=/opt/shop-worker/packages
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/opt/shop-worker/browsers}"
+export PATCHRIGHT_PROFILE_DIR="${PATCHRIGHT_PROFILE_DIR:-/opt/shop-worker/browser-profile}"
 python3 src/translate.py &
 python3 src/panel.py &
+# Headed capture under Xvfb is Patchright best practice; wrap the API
+# service when xvfb-run exists (WITH_BROWSER build) unless the
+# operator forced headless. Without xvfb, capture defaults headless.
+if command -v xvfb-run >/dev/null 2>&1 && [ "${BROWSER_HEADLESS:-0}" != "1" ]; then
+  exec xvfb-run -a -s "-screen 0 1366x900x24" python3 src/supplier_proxy.py
+fi
 exec python3 src/supplier_proxy.py

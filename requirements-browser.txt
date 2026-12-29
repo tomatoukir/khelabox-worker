@@ -1,0 +1,8 @@
+# OPTIONAL browser capture fallback (non-1688 product links).
+# Default engine: Patchright (free, Apache-2.0 patched Playwright,
+# NO license key / signup). Not installed by default:
+# install.sh --with-browser, or Docker build arg WITH_BROWSER=1.
+# The worker runs stdlib-only without this. The installer downloads
+# the bundled Chromium into PLAYWRIGHT_BROWSERS_PATH
+# (/opt/shop-worker/browsers) via `patchright install chromium`.
+patchright

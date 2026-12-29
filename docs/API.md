@@ -17,16 +17,20 @@ Header `X-Worker-Priority: 1` = customer batch, jumps background work.
 or `{"ok": false, "errorCode": "blocked|invalid|no-photo|rate-limited|timeout", "slugTitle": "..."}`.
 On error, fall back to keyword search with `slugTitle`.
 
-### CloakBrowser capture fallback (optional, non-1688 only)
+### Browser capture fallback (optional, non-1688 only)
 1688 links keep using the main site's existing 1688 API path and never
 touch the browser. For other shops, static extraction runs first; if
 it fails with `blocked`/`no-photo`/`timeout` (JS shells, bot walls)
-and the operator enabled capture (package installed + license key,
-see README), the worker renders the page in CloakBrowser, screenshots
-the product image element (or viewport), and adds to the response:
-`imageBase64` (JPEG screenshot, ≤ ~1.5 MB raw), `imageContentType:
-"image/jpeg"`, `captureMethod: "cloak-element"|"cloak-viewport"`, plus
-the rendered-DOM `imageUrl` when found. Optional request field
+and the operator enabled capture (`install.sh --with-browser`, see
+README), the worker renders the page in a real browser — Patchright
+by default (free, Apache-2.0, no license key; `BROWSER_ENGINE=cloak`
+selects the optional CloakBrowser engine, which needs a key) —
+screenshots the product image element (or viewport), and adds to the
+response: `imageBase64` (JPEG screenshot, ≤ ~1.5 MB raw),
+`imageContentType: "image/jpeg"`, `browserEngine:
+"patchright"|"cloak"`, `captureMethod:
+"patchright-element"|"patchright-viewport"|"cloak-element"|"cloak-viewport"`,
+plus the rendered-DOM `imageUrl` when found. Optional request field
 `browserFallback`: `true` forces capture for a non-1688 link, `false`
 disables it for that request; omitted = automatic as above.
 
@@ -36,7 +40,7 @@ change: when `imageBase64` is present, prefer it — decode/upload it
 directly to your existing 1688 image-search call (it supports
 uploaded/base64 images, so no temporary hosting is needed); use
 `imageUrl` only as fallback. Cache/budget decisions stay on main.
-Capture takes up to ~`CLOAK_TIMEOUT_S` (default 35 s) on top of the
+Capture takes up to ~`BROWSER_TIMEOUT_S` (default 35 s) on top of the
 static attempt, one at a time; set client timeouts accordingly.
 
 ## Supplier proxy (:8788, optional)

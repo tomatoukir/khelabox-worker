@@ -4,22 +4,26 @@
 # replaceable programs + public translation models; stores no shop data.
 #   sudo bash install.sh [--dry-run] [--no-firewall] [--skip-models]
 #                        [--panel-email=you@example.com] [--panel-password=...]
-#                        [--non-interactive] [--with-cloak]
-# --with-cloak (opt-in): Chromium system deps/fonts + cloakbrowser in
-# the venv for the non-1688 capture fallback. Never prompts for or
-# signs up for a license key: put CLOAKBROWSER_LICENSE_KEY in
+#                        [--non-interactive] [--with-browser]
+# --with-browser (opt-in): Chromium system deps/fonts/Xvfb + Patchright
+# (free, Apache-2.0, NO license key) in the venv for the non-1688
+# capture fallback; downloads the bundled Chromium as shopworker into
+# /opt/shop-worker/browsers. --with-cloak is a deprecated alias that
+# also installs the optional CloakBrowser engine; it never prompts
+# for or signs up for a license key: put CLOAKBROWSER_LICENSE_KEY in
 # /etc/shop-worker/worker.env (or pass via sudo -E) and re-run; the
-# ~200MB binary pre-downloads only when a key is already present.
+# ~200MB cloak binary pre-downloads only when a key is already present.
 # Final step (interactive terminal): asks panel admin email, then
 # password (hidden, twice). Blank password = strong one generated.
 # Automation: PANEL_EMAIL / PANEL_PASSWORD env or flags above.
 set -euo pipefail
-DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0; CLOAK=0
+DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0; BROWSER=0; CLOAK=0
 FLAG_EMAIL=""; FLAG_PASSWORD=""
 for a in "$@"; do case "$a" in
   --dry-run) DRY=1;; --no-firewall) FIREWALL=0;; --skip-models) MODELS=0;;
   --non-interactive) NONINTERACTIVE=1;;
-  --with-cloak) CLOAK=1;;
+  --with-browser) BROWSER=1;;
+  --with-cloak) BROWSER=1; CLOAK=1;;  # deprecated alias: both engines
   --prompt-panel-login) FORCE_PROMPT=1;;
   --setup-panel-login-only) LOGIN_ONLY=1;;
   --panel-email=*) FLAG_EMAIL="${a#*=}";;
@@ -132,19 +136,23 @@ echo "== ShopWorker install (dry-run=$DRY) =="
 export DEBIAN_FRONTEND=noninteractive
 run apt-get update -qq
 run apt-get install -y -qq python3 python3-venv python3-pip curl unzip ufw fail2ban
-if [ "$CLOAK" = 1 ]; then
+if [ "$BROWSER" = 1 ]; then
   # Chromium runtime deps + fonts (CJK for product pages) + Xvfb so
-  # headed mode (CLOAK_HEADLESS=0) can run on a display-less VPS.
+  # headed capture (Patchright best practice) runs on a display-less
+  # VPS: the API unit wraps the service in xvfb-run when available.
   run apt-get install -y -qq --no-install-recommends fonts-noto fonts-noto-cjk fonts-liberation xvfb libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0
 fi
 if ! id shopworker >/dev/null 2>&1; then run useradd --system --no-create-home --shell /usr/sbin/nologin shopworker; fi
-run mkdir -p "$APP/src" "$APP/packages" "$APP/cloak-cache" "$ETC"
+run mkdir -p "$APP/src" "$APP/packages" "$APP/browsers" "$APP/browser-profile" "$APP/browser-cache" "$APP/cloak-cache" "$ETC"
 run cp -a "$SRC_DIR/src/." "$APP/src/"
 run cp -a "$SRC_DIR/config" "$APP/"
 run cp -a "$SRC_DIR/VERSION" "$APP/VERSION"
 if [ ! -x "$APP/venv/bin/python" ]; then run python3 -m venv "$APP/venv"; fi
 run "$APP/venv/bin/pip" install -q --upgrade pip
 run "$APP/venv/bin/pip" install -q -r "$SRC_DIR/requirements.txt"
+if [ "$BROWSER" = 1 ]; then
+  run "$APP/venv/bin/pip" install -q -r "$SRC_DIR/requirements-browser.txt"
+fi
 if [ "$CLOAK" = 1 ]; then
   run "$APP/venv/bin/pip" install -q -r "$SRC_DIR/requirements-cloak.txt"
 fi
@@ -190,24 +198,40 @@ else
   echo "[dry-run] install scoped sudoers rule /etc/sudoers.d/shop-worker-panel (restart own units only)"
 fi
 setup_panel_login
-if [ "$CLOAK" = 1 ]; then
+if [ "$BROWSER" = 1 ]; then
   if [ "$DRY" = 1 ]; then
-    echo "[dry-run] cloak: cache dir $APP/cloak-cache; pre-download binary only if CLOAKBROWSER_LICENSE_KEY already in env/worker.env (never prompt/signup)"
+    echo "[dry-run] browser: Patchright (free, no key); download Chromium into $APP/browsers as shopworker; profile $APP/browser-profile"
+    if [ "$CLOAK" = 1 ]; then
+      echo "[dry-run] cloak: cache dir $APP/cloak-cache; pre-download binary only if CLOAKBROWSER_LICENSE_KEY already in env/worker.env (never prompt/signup)"
+    fi
   else
-    mkdir -p "$APP/cloak-cache"
-    # Operator-supplied key via environment (sudo -E): persist to the
-    # mode-660 env file so the service can use it. Value never printed.
+    mkdir -p "$APP/browsers" "$APP/browser-profile" "$APP/browser-cache" "$APP/cloak-cache"
+    chown -R shopworker:shopworker "$APP/browsers" "$APP/browser-profile" "$APP/browser-cache" "$APP/cloak-cache"
+    chmod 700 "$APP/browser-profile"
+    # Default engine Patchright unless the operator already chose one.
+    if [ -z "$(get_env BROWSER_ENGINE)" ]; then set_env BROWSER_ENGINE "patchright"; fi
+    set_env PLAYWRIGHT_BROWSERS_PATH "$APP/browsers"
+    set_env PATCHRIGHT_PROFILE_DIR "$APP/browser-profile"
+    # Operator-supplied cloak key via environment (sudo -E): persist to
+    # the mode-660 env file so the service can use it. Never printed.
     if [ -n "${CLOAKBROWSER_LICENSE_KEY:-}" ] && [ -z "$(get_env CLOAKBROWSER_LICENSE_KEY)" ]; then
       set_env CLOAKBROWSER_LICENSE_KEY "$CLOAKBROWSER_LICENSE_KEY"
       echo "Saved CLOAKBROWSER_LICENSE_KEY to $ENV_FILE (masked)."
     fi
-    set_env CLOAKBROWSER_CACHE_DIR "$APP/cloak-cache"
+    if [ "$CLOAK" = 1 ]; then set_env CLOAKBROWSER_CACHE_DIR "$APP/cloak-cache"; fi
     chgrp shopworker "$ETC" "$ENV_FILE" 2>/dev/null || true; chmod 770 "$ETC"; chmod 660 "$ENV_FILE"
-    if [ -n "$(get_env CLOAKBROWSER_LICENSE_KEY)" ]; then
-      echo "CloakBrowser: pre-downloading binary into $APP/cloak-cache (first launch)..."
-      # Runs as shopworker with a clean env; snippet reads the key from
-      # worker.env itself so it never appears in argv/process lists.
-      if ! runuser -u shopworker -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$APP/cloak-cache" CLOAKBROWSER_CACHE_DIR="$APP/cloak-cache" SHOPWORKER_ENV_FILE="$ENV_FILE" "$APP/venv/bin/python" - <<'PYEOF'
+    echo "Patchright: downloading bundled Chromium into $APP/browsers (free, no license key)..."
+    if ! runuser -u shopworker -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$APP/browser-cache" PLAYWRIGHT_BROWSERS_PATH="$APP/browsers" "$APP/venv/bin/patchright" install chromium; then
+      echo "WARNING: Patchright Chromium download failed; capture stays unavailable until it succeeds. Re-run: sudo bash install.sh --with-browser" >&2
+    else
+      echo "Patchright Chromium ready. Capture auto-on for non-1688 links (BROWSER_ENGINE=$(get_env BROWSER_ENGINE))."
+    fi
+    if [ "$CLOAK" = 1 ]; then
+      if [ -n "$(get_env CLOAKBROWSER_LICENSE_KEY)" ]; then
+        echo "CloakBrowser: pre-downloading binary into $APP/cloak-cache (first launch)..."
+        # Runs as shopworker with a clean env; snippet reads the key from
+        # worker.env itself so it never appears in argv/process lists.
+        if ! runuser -u shopworker -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$APP/cloak-cache" CLOAKBROWSER_CACHE_DIR="$APP/cloak-cache" SHOPWORKER_ENV_FILE="$ENV_FILE" "$APP/venv/bin/python" - <<'PYEOF'
 import os, pathlib
 key = ""
 for line in pathlib.Path(os.environ["SHOPWORKER_ENV_FILE"]).read_text().splitlines():
@@ -221,12 +245,13 @@ browser = launch(headless=True)
 browser.close()
 print("CloakBrowser binary ready.")
 PYEOF
-      then
-        echo "WARNING: CloakBrowser pre-download failed; binary will download on first capture, or check the license key/deps." >&2
+        then
+          echo "WARNING: CloakBrowser pre-download failed; binary will download on first capture, or check the license key/deps." >&2
+        fi
+      else
+        echo "CloakBrowser package installed but no CLOAKBROWSER_LICENSE_KEY in $ENV_FILE: cloak engine stays OFF (Patchright default needs no key)."
+        echo "To use cloak instead: get a free key from cloakbrowser.dev, add it + BROWSER_ENGINE=cloak to $ENV_FILE, then re-run: sudo bash install.sh --with-cloak"
       fi
-    else
-      echo "CloakBrowser installed but no CLOAKBROWSER_LICENSE_KEY in $ENV_FILE yet: capture stays OFF."
-      echo "Get a free key from cloakbrowser.dev, add it to $ENV_FILE, then re-run: sudo bash install.sh --with-cloak"
     fi
   fi
 fi
