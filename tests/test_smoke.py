@@ -7,6 +7,7 @@ import json, os, subprocess, sys, time, urllib.request, urllib.error
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = "18788"; BASE = f"http://127.0.0.1:{PORT}"; TOKEN = "smoke-test-token"
 env = {**os.environ, "WORKER_TOKEN": TOKEN, "WORKER_API_PORT": PORT,
+       "ENABLE_CLOAK_FALLBACK": "0", "CLOAKBROWSER_LICENSE_KEY": "",
        "SUPPLIER_ALLOWED_HOSTS": "", "WORKER_CONFIG": "/nonexistent.json"}
 proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "src/supplier_proxy.py")],
                         env=env, cwd=os.path.join(ROOT, "src"),

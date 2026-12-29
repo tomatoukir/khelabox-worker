@@ -23,6 +23,15 @@ server.
   (og:image, twitter:image, JSON-LD, gallery scoring) and returns
   them so your main site can image-search the photo. Bot-walled pages
   return a clear error code + slug title for keyword fallback.
+- **Optional CloakBrowser capture fallback** — for **non-1688** links
+  only (1688 links keep using your main site's 1688 API directly):
+  when static extraction is blocked / finds no photo / times out, the
+  worker can render the page in CloakBrowser (stealth Chromium),
+  screenshot the product image, and return `imageBase64` (JPEG) +
+  rendered `imageUrl` to the main site, which prefers the base64
+  image in its existing 1688 image search (no temporary hosting
+  needed). Off unless installed (`--with-cloak`) with a license key;
+  the worker never calls 1688 or holds supplier credentials/budget.
 - **Optional supplier API proxy** (separate module, fail-closed) —
   forwards allowlisted supplier API calls with *your own* credential
   appended server-side, explicit reason-per-host rules, daily budget
@@ -105,7 +114,28 @@ sudo PANEL_EMAIL=you@example.com bash install.sh --non-interactive
 ```
 
 Options: `--dry-run` (print plan), `--no-firewall`, `--skip-models`,
-`--non-interactive`, `--panel-email=`, `--panel-password=`.
+`--non-interactive`, `--panel-email=`, `--panel-password=`,
+`--with-cloak` (optional capture fallback, below).
+
+### Optional: CloakBrowser capture for non-1688 links
+
+```bash
+# 1. Get a free license key yourself from cloakbrowser.dev
+# 2. Put it in /etc/shop-worker/worker.env:
+#      CLOAKBROWSER_LICENSE_KEY=<your key>
+# 3. Install deps + package (pre-downloads the ~200MB binary only
+#    because the key is already present; installer never signs up):
+sudo bash install.sh --with-cloak
+```
+
+Without the key (or without `--with-cloak`) capture stays off and
+everything else works stdlib-only as before. Notes: binary cache is
+`/opt/shop-worker/cloak-cache` (replaceable, ~200MB); headless by
+default — headed mode (`CLOAK_HEADLESS=0`) needs Xvfb (installed by
+`--with-cloak`, wrap the service with `xvfb-run` or set `DISPLAY`);
+CJK/Noto fonts are installed so product pages render correctly;
+one capture at a time (free-tier session limit). Docker:
+`WITH_CLOAK=1 docker compose up -d --build` with the key in `.env`.
 
 > Direct IP panel is HTTP, so the password is not encrypted in transit.
 > Use a trusted network or put HTTPS in front for production.
@@ -151,6 +181,12 @@ Branding/hosts/credentials are never hardcoded.
 | `PANEL_UNIT_*` | `shop-worker-*` | Existing-install systemd unit names for translate/api/queue/panel |
 | `PANEL_UPDATE_URL` | *(empty)* | Optional https version file for update checks |
 | `SUPPLIER_DAILY_BUDGET` | *(empty)* | Display only; real budget is sent by main server |
+| `ENABLE_CLOAK_FALLBACK` | *(unset = auto)* | Auto-on only if cloakbrowser installed + key set; `0` off, `1` explicit on |
+| `CLOAKBROWSER_LICENSE_KEY` | *(empty = capture off)* | Operator's CloakBrowser key; never logged/returned |
+| `CLOAK_HEADLESS` / `CLOAK_HUMANIZE` | `1` / `1` | Headed mode needs Xvfb/DISPLAY |
+| `CLOAK_TIMEOUT_S` | `35` | Capture deadline, clamped 5–90 |
+| `CLOAK_PROXY` | *(empty)* | Optional capture proxy (secret; never logged) |
+| `CLOAKBROWSER_CACHE_DIR` | `/opt/shop-worker/cloak-cache` | ~200MB binary cache, replaceable |
 
 ## API
 
@@ -159,7 +195,9 @@ Branding/hosts/credentials are never hardcoded.
   `{translatedText:[...]}` (token required if `WORKER_TOKEN` set;
   header `X-Worker-Priority: 1` for customer batches)
 - `GET  :8788/health`
-- `POST :8788/extract-product` `{url}` → `{ok, image, title, slugTitle, errorCode?}`
+- `POST :8788/extract-product` `{url, browserFallback?}` →
+  `{ok, image, imageUrl, title, slugTitle, errorCode?, captureMethod?,
+  imageBase64?, imageContentType?}` (screenshot only from Cloak capture)
 - `POST :8788/supplier` `{url, reason, dailyBudget, usageTotal, usageCalls, ...}`
   → `{text, called, cached}` (optional module; see `docs/API.md`)
 
@@ -185,6 +223,7 @@ sudo bash uninstall.sh --purge       # also remove config + user
 bash scripts/healthcheck.sh
 python3 tests/test_smoke.py          # local mock: health, auth, fail-closed
 python3 tests/test_panel.py          # panel: login, masking, tests, logs
+python3 tests/test_cloak_capture.py  # fake cloakbrowser: fallback, SSRF guard
 ```
 
 ## Troubleshooting
@@ -202,8 +241,12 @@ python3 tests/test_panel.py          # panel: login, masking, tests, logs
 - **Supplier 403 not configured** — set `SUPPLIER_ALLOWED_HOSTS` +
   credential in worker.env (module is fail-closed by design).
 - **Extract returns blocked** — target shop is behind a bot wall;
-  use the returned `slugTitle` for keyword search, or ask the
-  customer to upload the photo. Bot walls are never bypassed.
+  use the returned `slugTitle` for keyword search, ask the customer
+  to upload the photo, or enable the optional CloakBrowser capture
+  (`--with-cloak` + license key) for non-1688 links. Still blocked
+  with capture on usually means a captcha/login wall (reported, not
+  solved), a missing key/package, or a datacenter-IP block that
+  needs `CLOAK_PROXY` (residential) / headed mode under Xvfb.
 - **Slow first translate** — models warm at boot; check RAM ≥ 4 GB.
 - **Worker VPS gone** — provision a new one, run the one command,
   copy the same token, repoint the tunnel. Nothing else to restore.

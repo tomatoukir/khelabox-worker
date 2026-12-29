@@ -14,7 +14,29 @@
   connection pinned to the validated IP with SNI (anti-rebinding),
   redirects revalidated (max 5), 12 s / 2 MB caps, rate limited.
   Private/local/cloud-metadata addresses are blocked. Bot walls are
-  reported, never bypassed.
+  reported, never bypassed — unless the operator explicitly enables
+  the optional CloakBrowser capture below.
+- **CloakBrowser capture (optional, off by default)**: only when the
+  operator installs it (`install.sh --with-cloak` / Docker
+  `WITH_CLOAK=1`) AND sets `CLOAKBROWSER_LICENSE_KEY` in worker.env
+  does a blocked/no-photo/timeout **non-1688** link fall back to a
+  rendered browser capture; 1688 links and SSRF-rejected URLs never
+  reach the browser. This is the one deliberate policy change: pages
+  that bot-wall the static fetcher may render in a real (stealth)
+  Chromium. Guard rails stay: initial URL fully validated, a
+  Playwright route guard aborts non-http(s) (except data:/blob:),
+  URL credentials, non-80/443 ports, and hosts resolving to
+  non-public IPs; fresh context per capture (no persistent
+  profile/cookies), no login, no captcha solving — obvious
+  captcha/login/block pages return `blocked` unscreenshotted.
+  One capture at a time, ~35 s cap, screenshot ≤ ~1.5 MB JPEG.
+  License key and optional `CLOAK_PROXY` live only in worker.env,
+  are never logged/returned, and are masked in the panel; the panel
+  extract test strips `imageBase64` (`hasScreenshot` only). The
+  ~200 MB browser binary cache (`/opt/shop-worker/cloak-cache`) is
+  replaceable program data, not shop data. The worker still never
+  calls the supplier/1688 API for capture — it returns the image to
+  the main site, which owns credentials, cache and budget.
 - **Supplier proxy**: host allowlist + reason-per-host rules, buyer
   credential appended server-side and redacted from responses, daily
   budget gate seeded from the main server (rebuild cannot reset it),

@@ -11,10 +11,33 @@ Header `X-Worker-Priority: 1` = customer batch, jumps background work.
 
 ## Link extractor (:8788)
 `POST /extract-product` body `{"url": "https://shop.example/product/1"}`
-→ 200 `{"ok": true, "image": "...", "title": "...", "slugTitle": "..."}`
+→ 200 `{"ok": true, "image": "...", "imageUrl": "...", "title": "...",
+"slugTitle": "...", "finalUrl": "...", "host": "...", "cached": false}`
+(`image` is an alias of `imageUrl`)
 or `{"ok": false, "errorCode": "blocked|invalid|no-photo|rate-limited|timeout", "slugTitle": "..."}`.
-Use `image` for image search on your main server; on error, fall back
-to keyword search with `slugTitle`.
+On error, fall back to keyword search with `slugTitle`.
+
+### CloakBrowser capture fallback (optional, non-1688 only)
+1688 links keep using the main site's existing 1688 API path and never
+touch the browser. For other shops, static extraction runs first; if
+it fails with `blocked`/`no-photo`/`timeout` (JS shells, bot walls)
+and the operator enabled capture (package installed + license key,
+see README), the worker renders the page in CloakBrowser, screenshots
+the product image element (or viewport), and adds to the response:
+`imageBase64` (JPEG screenshot, ≤ ~1.5 MB raw), `imageContentType:
+"image/jpeg"`, `captureMethod: "cloak-element"|"cloak-viewport"`, plus
+the rendered-DOM `imageUrl` when found. Optional request field
+`browserFallback`: `true` forces capture for a non-1688 link, `false`
+disables it for that request; omitted = automatic as above.
+
+Flow: main → worker capture → main 1688 search. The worker never
+calls 1688 and holds no supplier credential/budget. Main-website
+change: when `imageBase64` is present, prefer it — decode/upload it
+directly to your existing 1688 image-search call (it supports
+uploaded/base64 images, so no temporary hosting is needed); use
+`imageUrl` only as fallback. Cache/budget decisions stay on main.
+Capture takes up to ~`CLOAK_TIMEOUT_S` (default 35 s) on top of the
+static attempt, one at a time; set client timeouts accordingly.
 
 ## Supplier proxy (:8788, optional)
 `POST /supplier` body:
@@ -50,7 +73,8 @@ signed, expiring, HttpOnly cookie; POSTs need the page's CSRF token.
 - `POST /api/services/restart` `{service:"translate|api|queue|panel"}`
   (allowlist only; graceful 503 without systemd, 403 if disabled)
 - `POST /api/test/translate` `{text, source, target}` (zh-en / en-bn pairs)
-- `POST /api/test/extract` `{url}` → extractor result (photo/title/errorCode)
+- `POST /api/test/extract` `{url}` → extractor result (photo/title/errorCode;
+  `imageBase64` is stripped, replaced by `hasScreenshot` boolean)
 - `GET /api/logs?service=api&lines=100` (max 200 lines, secrets redacted)
 - `POST /api/update/check` → compares `VERSION` with `PANEL_UPDATE_URL`
   if set; never applies updates automatically

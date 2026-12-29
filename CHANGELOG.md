@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0
+- Optional CloakBrowser capture fallback for non-1688 product links
+  (`src/cloak_capture.py`, lazy import; worker still stdlib-only
+  without it): static extraction first, rendered capture only on
+  blocked/no-photo/timeout (or `browserFallback: true`), returning
+  `imageUrl` + JPEG screenshot `imageBase64`/`captureMethod` for the
+  main site's existing 1688 image search (prefer base64, imageUrl
+  fallback). 1688 hosts excluded; SSRF route guard, captcha/login
+  pages reported blocked, one capture at a time. Auto-on only when
+  package installed + `CLOAKBROWSER_LICENSE_KEY` set.
+- `install.sh --with-cloak` (Chromium deps/fonts/Xvfb + package into
+  venv, binary pre-download only with an existing key), Docker
+  `WITH_CLOAK=1` build arg, API unit uses venv python with writable
+  `/opt/shop-worker/cloak-cache`; panel extract test strips
+  `imageBase64` (`hasScreenshot`), cloak secrets masked.
+- Extractor responses now always carry `image` alias of `imageUrl`.
+- `tests/test_cloak_capture.py` added (fake browser, no network).
+
 ## 1.1.0
 - Worker panel (`src/panel.py`, stdlib only, :8790 localhost): secure
   login (env password/token, signed session cookie, CSRF, rate limit),

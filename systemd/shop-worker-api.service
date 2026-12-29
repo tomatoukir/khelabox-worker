@@ -5,12 +5,21 @@ After=network.target
 User=shopworker
 Group=shopworker
 WorkingDirectory=/opt/shop-worker/src
+# CloakBrowser (optional) needs a writable HOME + binary cache; both
+# live in the one ReadWritePaths dir below. worker.env
+# (EnvironmentFile, read after) can override the cache dir.
+Environment=HOME=/opt/shop-worker/cloak-cache
+Environment=XDG_CACHE_HOME=/opt/shop-worker/cloak-cache/.cache
+Environment=CLOAKBROWSER_CACHE_DIR=/opt/shop-worker/cloak-cache
 EnvironmentFile=-/etc/shop-worker/worker.env
-ExecStart=/usr/bin/python3 /opt/shop-worker/src/supplier_proxy.py
+# venv python so the optional cloakbrowser package (install.sh
+# --with-cloak) is importable; stdlib-only code runs fine in the venv.
+ExecStart=/opt/shop-worker/venv/bin/python3 /opt/shop-worker/src/supplier_proxy.py
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
+ReadWritePaths=/opt/shop-worker/cloak-cache
 [Install]
 WantedBy=multi-user.target

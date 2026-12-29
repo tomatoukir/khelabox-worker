@@ -33,6 +33,10 @@ class Mock(BaseHTTPRequestHandler):
             self._send({"translatedText": [f"[{body['source']}->{body['target']}] {body['q'][0]}"]})
         else:
             self._send({"ok": True, "image": "https://img.example/p.jpg",
+                        "imageUrl": "https://img.example/p.jpg",
+                        "imageBase64": "U0VDUkVULVNDUkVFTlNIT1Q=",
+                        "imageContentType": "image/jpeg",
+                        "captureMethod": "cloak-element",
                         "title": "Mock product", "slugTitle": "mock product"})
 
 mock = ThreadingHTTPServer(("127.0.0.1", 0), Mock)
@@ -41,6 +45,7 @@ MPORT = mock.server_address[1]
 
 PORT = "18790"; BASE = f"http://127.0.0.1:{PORT}"
 env = {**os.environ, "PANEL_PORT": PORT, "PANEL_BIND": "127.0.0.1",
+       "ENABLE_CLOAK_FALLBACK": "0", "CLOAKBROWSER_LICENSE_KEY": "",
        "PANEL_EMAIL": "Admin@Example.com", "PANEL_PASSWORD": "panel-test-password", "WORKER_TOKEN": "panel-test-worker-token",
        "SUPPLIER_CREDENTIAL_VALUE": "panel-test-supplier-credential",
        "SUPPLIER_ALLOWED_HOSTS": "api.example-supplier.com",
@@ -132,6 +137,11 @@ try:
     code, text, _ = req("/api/test/extract", {"url": "https://shop.example/p/1"},
                         cookie=cookie, csrf=csrf)
     assert code == 200 and json.loads(text)["title"] == "Mock product", text
+    extract = json.loads(text)
+    assert extract["image"] == extract["imageUrl"] == "https://img.example/p.jpg"
+    assert extract["captureMethod"] == "cloak-element"
+    assert extract["hasScreenshot"] is True
+    assert "imageBase64" not in extract and "U0VDUkVULVNDUkVFTlNIT1Q" not in text
     code, _, _ = req("/api/test/extract", {"url": "file:///etc/passwd"}, cookie=cookie, csrf=csrf)
     assert code == 400, code
     print("extractor test OK")

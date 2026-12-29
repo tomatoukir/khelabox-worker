@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p /opt/shop-worker/packages
+mkdir -p /opt/shop-worker/packages /opt/shop-worker/cloak-cache
 for url in $(grep -E '^https://' /opt/shop-worker/config/models.txt); do
   name="$(basename "$url" .argosmodel)"
   if [ ! -f "/opt/shop-worker/packages/$name/sentencepiece.model" ]; then

@@ -38,9 +38,16 @@ SSRF safety (the URL is customer-supplied, so treat it as hostile):
   - redirects <= 5, each hop re-validated the same way
   - ~12s total deadline, response body capped at 2MB, HTML only
     (a direct image URL is accepted as its own product photo)
-  - bot walls are NOT bypassed: a 401/403/429 (e.g. Cloudflare on
-    ali2bd, verified 2026-12-29) returns errorCode "blocked" plus a
-    slug-derived title so the site can keyword-search instead
+  - bot walls: by default a 401/403/429 (e.g. Cloudflare on ali2bd,
+    verified 2026-12-29) returns errorCode "blocked" plus a
+    slug-derived title so the site can keyword-search instead. ONLY
+    when the operator installs cloakbrowser + sets a license key (see
+    cloak_capture.py) does a blocked/no-photo/timeout non-1688 link
+    fall back to a rendered CloakBrowser capture, returning the
+    product imageUrl + a JPEG screenshot (imageBase64) for the main
+    site to run its existing 1688 image search. 1688 links never use
+    the browser (the main site's 1688 API path already handles them),
+    and invalid/SSRF-rejected URLs are never handed to it either.
   - STATELESS (2026-12-29): no cache here; the main VPS owns the 6h
     link cache (external-link-cache.json) and only sends cache misses.
     Global rate limit + a small concurrency cap so the worker cannot
@@ -531,8 +538,8 @@ def _valid_image_url(raw, base_url, deadline):
 
 
 # ------------------------------------------------------------ public API
-def extract_product(url):
-    """Never raises. Returns the dict the site consumes."""
+def _extract_static(url):
+    """Static (no-browser) extraction. Never raises."""
     url = str(url or "").strip()[:1000]
     slug = slug_title(url)
     host = ""
@@ -540,8 +547,9 @@ def extract_product(url):
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
     except Exception:
         pass
-    base = {"ok": False, "title": "", "imageUrl": "", "finalUrl": url,
-            "host": host, "cached": False, "slugTitle": slug}
+    base = {"ok": False, "title": "", "image": "", "imageUrl": "",
+            "finalUrl": url, "host": host, "cached": False,
+            "slugTitle": slug}
 
     now = time.time()
     with _rate_lock:
@@ -604,16 +612,73 @@ def extract_product(url):
     finally:
         _semaphore.release()
 
+    result["image"] = result.get("imageUrl", "")
     # No caching here: main VPS stores the result for 6h.
     return result
 
 
+_FALLBACK_ERRORS = ("blocked", "no-photo", "timeout")
+
+
+def extract_product(url, browser_fallback=None):
+    """Never raises. Returns the dict the site consumes.
+
+    Static extraction first. The optional CloakBrowser capture
+    (cloak_capture.py, lazy import) runs only for non-1688 hosts when
+    static fails with blocked/no-photo/timeout, or when the caller
+    explicitly forces it with browser_fallback=True; False disables
+    it for this request. When capture is unavailable (package/license
+    missing, disabled, 1688 host) the static result is returned
+    unchanged. A successful capture adds imageBase64 (JPEG screenshot,
+    preferred by the main site's 1688 image search), imageContentType
+    and captureMethod alongside the usual fields."""
+    result = _extract_static(url)
+    if browser_fallback is False:
+        return result
+    forced = browser_fallback is True
+    if result.get("errorCode") in ("invalid", "rate-limited"):
+        return result  # SSRF-rejected / throttled: never reach the browser
+    if not forced and result.get("errorCode") not in _FALLBACK_ERRORS:
+        return result
+    host = (result.get("host") or "").lower()
+    try:
+        from cloak_capture import capture_product, cloak_enabled, is_1688_host
+    except Exception:
+        return result
+    if is_1688_host(host) or not cloak_enabled():
+        return result
+    try:
+        captured = capture_product(url, slug=result.get("slugTitle", ""))
+    except Exception:
+        return result
+    if not captured:
+        return result
+    if captured.get("ok"):
+        if not captured.get("title"):
+            captured["title"] = result.get("title") or captured.get("slugTitle", "")
+        captured["image"] = captured.get("imageUrl", "")
+        return captured
+    # Capture failed: keep a good static result, else surface the
+    # capture error (still carries slugTitle for keyword fallback).
+    if result.get("ok"):
+        return result
+    if captured.get("errorCode") == "rate-limited":
+        return result
+    captured.setdefault("title", result.get("title", ""))
+    captured["image"] = captured.get("imageUrl", "")
+    return captured
+
+
 def handle_extract_request(body):
     """(status, obj) for POST /extract-product. Caller checks the
-    worker token first (merged mode) — see module docstring."""
+    worker token first (merged mode) — see module docstring.
+    Optional body field browserFallback (bool): true forces the
+    CloakBrowser capture for non-1688 links, false disables it."""
     if not isinstance(body, dict) or not str(body.get("url") or "").strip():
         return 400, {"ok": False, "errorCode": "invalid", "slugTitle": ""}
-    result = extract_product(body["url"])
+    fallback = body.get("browserFallback")
+    result = extract_product(body["url"],
+                             browser_fallback=fallback if isinstance(fallback, bool) else None)
     if result.get("errorCode") == "rate-limited":
         return 429, result
     return 200, result
@@ -634,8 +699,13 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
+            try:
+                from cloak_capture import cloak_enabled
+                cloak = cloak_enabled()
+            except Exception:
+                cloak = False
             self._send(200, {"ok": True, "engine": "extract-product",
-                             "stateless": True})
+                             "stateless": True, "cloakFallback": cloak})
         else:
             self._send(404, {"error": "not found"})
 

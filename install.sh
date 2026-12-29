@@ -4,16 +4,22 @@
 # replaceable programs + public translation models; stores no shop data.
 #   sudo bash install.sh [--dry-run] [--no-firewall] [--skip-models]
 #                        [--panel-email=you@example.com] [--panel-password=...]
-#                        [--non-interactive]
+#                        [--non-interactive] [--with-cloak]
+# --with-cloak (opt-in): Chromium system deps/fonts + cloakbrowser in
+# the venv for the non-1688 capture fallback. Never prompts for or
+# signs up for a license key: put CLOAKBROWSER_LICENSE_KEY in
+# /etc/shop-worker/worker.env (or pass via sudo -E) and re-run; the
+# ~200MB binary pre-downloads only when a key is already present.
 # Final step (interactive terminal): asks panel admin email, then
 # password (hidden, twice). Blank password = strong one generated.
 # Automation: PANEL_EMAIL / PANEL_PASSWORD env or flags above.
 set -euo pipefail
-DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0
+DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0; CLOAK=0
 FLAG_EMAIL=""; FLAG_PASSWORD=""
 for a in "$@"; do case "$a" in
   --dry-run) DRY=1;; --no-firewall) FIREWALL=0;; --skip-models) MODELS=0;;
   --non-interactive) NONINTERACTIVE=1;;
+  --with-cloak) CLOAK=1;;
   --prompt-panel-login) FORCE_PROMPT=1;;
   --setup-panel-login-only) LOGIN_ONLY=1;;
   --panel-email=*) FLAG_EMAIL="${a#*=}";;
@@ -126,14 +132,22 @@ echo "== ShopWorker install (dry-run=$DRY) =="
 export DEBIAN_FRONTEND=noninteractive
 run apt-get update -qq
 run apt-get install -y -qq python3 python3-venv python3-pip curl unzip ufw fail2ban
+if [ "$CLOAK" = 1 ]; then
+  # Chromium runtime deps + fonts (CJK for product pages) + Xvfb so
+  # headed mode (CLOAK_HEADLESS=0) can run on a display-less VPS.
+  run apt-get install -y -qq --no-install-recommends fonts-noto fonts-noto-cjk fonts-liberation xvfb libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0
+fi
 if ! id shopworker >/dev/null 2>&1; then run useradd --system --no-create-home --shell /usr/sbin/nologin shopworker; fi
-run mkdir -p "$APP/src" "$APP/packages" "$ETC"
+run mkdir -p "$APP/src" "$APP/packages" "$APP/cloak-cache" "$ETC"
 run cp -a "$SRC_DIR/src/." "$APP/src/"
 run cp -a "$SRC_DIR/config" "$APP/"
 run cp -a "$SRC_DIR/VERSION" "$APP/VERSION"
 if [ ! -x "$APP/venv/bin/python" ]; then run python3 -m venv "$APP/venv"; fi
 run "$APP/venv/bin/pip" install -q --upgrade pip
 run "$APP/venv/bin/pip" install -q -r "$SRC_DIR/requirements.txt"
+if [ "$CLOAK" = 1 ]; then
+  run "$APP/venv/bin/pip" install -q -r "$SRC_DIR/requirements-cloak.txt"
+fi
 if [ "$MODELS" = 1 ]; then
   for url in $(grep -E '^https://' "$SRC_DIR/config/models.txt"); do
     name="$(basename "$url" .argosmodel)"
@@ -176,6 +190,46 @@ else
   echo "[dry-run] install scoped sudoers rule /etc/sudoers.d/shop-worker-panel (restart own units only)"
 fi
 setup_panel_login
+if [ "$CLOAK" = 1 ]; then
+  if [ "$DRY" = 1 ]; then
+    echo "[dry-run] cloak: cache dir $APP/cloak-cache; pre-download binary only if CLOAKBROWSER_LICENSE_KEY already in env/worker.env (never prompt/signup)"
+  else
+    mkdir -p "$APP/cloak-cache"
+    # Operator-supplied key via environment (sudo -E): persist to the
+    # mode-660 env file so the service can use it. Value never printed.
+    if [ -n "${CLOAKBROWSER_LICENSE_KEY:-}" ] && [ -z "$(get_env CLOAKBROWSER_LICENSE_KEY)" ]; then
+      set_env CLOAKBROWSER_LICENSE_KEY "$CLOAKBROWSER_LICENSE_KEY"
+      echo "Saved CLOAKBROWSER_LICENSE_KEY to $ENV_FILE (masked)."
+    fi
+    set_env CLOAKBROWSER_CACHE_DIR "$APP/cloak-cache"
+    chgrp shopworker "$ETC" "$ENV_FILE" 2>/dev/null || true; chmod 770 "$ETC"; chmod 660 "$ENV_FILE"
+    if [ -n "$(get_env CLOAKBROWSER_LICENSE_KEY)" ]; then
+      echo "CloakBrowser: pre-downloading binary into $APP/cloak-cache (first launch)..."
+      # Runs as shopworker with a clean env; snippet reads the key from
+      # worker.env itself so it never appears in argv/process lists.
+      if ! runuser -u shopworker -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$APP/cloak-cache" CLOAKBROWSER_CACHE_DIR="$APP/cloak-cache" SHOPWORKER_ENV_FILE="$ENV_FILE" "$APP/venv/bin/python" - <<'PYEOF'
+import os, pathlib
+key = ""
+for line in pathlib.Path(os.environ["SHOPWORKER_ENV_FILE"]).read_text().splitlines():
+    if line.startswith("CLOAKBROWSER_LICENSE_KEY="):
+        key = line.split("=", 1)[1].strip()
+if not key:
+    raise SystemExit("no license key configured")
+os.environ["CLOAKBROWSER_LICENSE_KEY"] = key
+from cloakbrowser import launch
+browser = launch(headless=True)
+browser.close()
+print("CloakBrowser binary ready.")
+PYEOF
+      then
+        echo "WARNING: CloakBrowser pre-download failed; binary will download on first capture, or check the license key/deps." >&2
+      fi
+    else
+      echo "CloakBrowser installed but no CLOAKBROWSER_LICENSE_KEY in $ENV_FILE yet: capture stays OFF."
+      echo "Get a free key from cloakbrowser.dev, add it to $ENV_FILE, then re-run: sudo bash install.sh --with-cloak"
+    fi
+  fi
+fi
 run chown -R shopworker:shopworker "$APP" 2>/dev/null || true
 for u in "$SRC_DIR"/systemd/*; do run install -m 644 "$u" /etc/systemd/system/; done
 run chgrp shopworker "$ETC" "$ETC/worker.env"; run chmod 770 "$ETC"; run chmod 660 "$ETC/worker.env"

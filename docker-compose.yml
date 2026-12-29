@@ -2,7 +2,11 @@
 # worker through an SSH tunnel / private network, never expose publicly.
 services:
   shop-worker:
-    build: .
+    build:
+      context: .
+      args:
+        # Optional CloakBrowser capture: WITH_CLOAK=1 docker compose up --build
+        WITH_CLOAK: "${WITH_CLOAK:-0}"
     restart: unless-stopped
     env_file: .env
     environment:
@@ -14,5 +18,7 @@ services:
       - "127.0.0.1:8790:8790"
     volumes:
       - models:/opt/shop-worker/packages
+      - cloak-cache:/opt/shop-worker/cloak-cache
 volumes:
   models:
+  cloak-cache:
