@@ -4,12 +4,17 @@
 Same HTTP shape as LibreTranslate (POST /translate {q,source,target})
 so the site can use it as primary with LibreTranslate as fallback,
 but it calls the Argos/Marian CTranslate2 models directly:
-beam 2, true batching, intra_threads=2 x inter_threads=2 so two
-concurrent batches use all 4 worker cores without the thread
+beam 2, true batching, thread counts auto-sized to the worker's
+core count (see thread_config below) without the thread
 oversubscription that made LibreTranslate take ~27s for 60 titles
-(measured 2026-12-28: this service ~1.3s per batch of 10 jacket
+(measured 2026-12-28 on 4 cores: ~1.3s per batch of 10 jacket
 titles, ~4.6s for 60; NLLB-200 distilled 600M int8 was slower,
 10 titles in 6.4s, and no cleaner on marketing titles).
+2026-12-29 the worker moved to 2 cores/3.9GB: the old fixed
+intra=2 x inter=2 x gate=2 (up to 8 compute threads on 2 cores)
+was replaced by auto sizing; on 2 cores intra=1 x inter=2 x
+gate=2 measured fastest for concurrent batches and equal for a
+single batch, with half the thread oversubscription.
 
 Priority: requests with header X-Worker-Priority: 1 (customer search
 batch) jump ahead of background queue work at the gate.
@@ -32,6 +37,45 @@ PORT = int(os.environ.get("TRANSLATE_PORT", "5002"))
 PAIRS = {("zh", "en"): "zh_en", ("en", "bn"): "en_bn",
          ("en", "zh"): "en_zh", ("bn", "en"): "bn_en"}
 
+def _cores():
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except Exception:
+        return max(1, os.cpu_count() or 1)
+
+def thread_config(cores=None):
+    """(intra, inter, gate) auto-sized by cores; env overrides win.
+
+    intra = threads per sequence, inter = parallel sequences per
+    batch, gate = batches translating at once. Total compute
+    threads ~= intra*inter*gate, kept near the core count:
+      1 core:  1x1 gate1
+      2 cores: 1x2 gate2 (measured 2026-12-29: batch10 equal to
+               2x2, two concurrent batches ~15% faster, less load)
+      3 cores: 1x2 gate2
+      4+ cores: 2x2 gate2 (the proven 2026-12-28 tuning)
+    Override any of them with TRANSLATE_INTRA_THREADS,
+    TRANSLATE_INTER_THREADS, TRANSLATE_GATE_SLOTS in worker.env.
+    """
+    cores = cores or _cores()
+    if cores <= 1:
+        intra, inter, gate = 1, 1, 1
+    elif cores <= 3:
+        intra, inter, gate = 1, 2, 2
+    else:
+        intra, inter, gate = 2, 2, 2
+    def env_int(name, default):
+        try:
+            return max(1, int(os.environ[name]))
+        except Exception:
+            return default
+    return (cores,
+            env_int("TRANSLATE_INTRA_THREADS", intra),
+            env_int("TRANSLATE_INTER_THREADS", inter),
+            env_int("TRANSLATE_GATE_SLOTS", gate))
+
+CORES, INTRA_THREADS, INTER_THREADS, GATE_SLOTS = thread_config()
+
 _models = {}
 _lock = threading.Lock()
 
@@ -40,13 +84,14 @@ def model(pair):
         if pair not in _models:
             base = os.path.join(PKG, f"translate-{PAIRS[pair]}-1_9")
             tr = ctranslate2.Translator(base + "/model", device="cpu",
-                                        intra_threads=2, inter_threads=2)
+                                        intra_threads=INTRA_THREADS,
+                                        inter_threads=INTER_THREADS)
             sp = spm.SentencePieceProcessor(
                 model_file=base + "/sentencepiece.model")
             _models[pair] = (tr, sp)
         return _models[pair]
 
-# Gate: at most 2 batches translate at once (2 x intra 2 = 4 cores).
+# Gate: at most GATE_SLOTS batches translate at once.
 # Priority waiters are served before background waiters.
 class Gate:
     def __init__(self, slots=2):
@@ -72,7 +117,7 @@ class Gate:
             self.active -= 1
             self.cond.notify_all()
 
-gate = Gate(2)
+gate = Gate(GATE_SLOTS)
 
 def split_long(text):
     """Split long description text into <=400-char sentence chunks."""
@@ -171,7 +216,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, [{"code": c} for c in ("en", "zh", "bn")]
                            if self.path == "/languages"
                            else {"ok": True, "engine": "argos-ct2-beam2",
-                                 "stateless": True})
+                                 "stateless": True, "cores": CORES,
+                                 "intraThreads": INTRA_THREADS,
+                                 "interThreads": INTER_THREADS,
+                                 "gateSlots": GATE_SLOTS})
         else:
             self.send_json(404, {"error": "not found"})
     def do_POST(self):
@@ -206,5 +254,7 @@ if __name__ == "__main__":
     for pair in PAIRS:  # warm all models at boot, not first customer
         t0 = time.time(); model(pair)
         print(f"[translate] loaded {pair} {time.time()-t0:.2f}s", flush=True)
-    print(f"[translate] listening 127.0.0.1:{PORT}", flush=True)
+    print(f"[translate] listening 127.0.0.1:{PORT} cores={CORES} "
+          f"intra={INTRA_THREADS} inter={INTER_THREADS} "
+          f"gate={GATE_SLOTS}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

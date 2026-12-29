@@ -25,9 +25,11 @@ def call(url, data=None, timeout=30):
 
 def libre(texts, src, tgt):
     if not texts: return []
+    # Translate service requires the worker token when one is set;
+    # without this header every queue batch got HTTP 401.
     req = urllib.request.Request(LIBRE + "/translate",
         data=json.dumps({"q": texts, "source": src, "target": tgt, "format": "text"}).encode(),
-        headers={"Content-Type": "application/json"})
+        headers={"Content-Type": "application/json", "X-Worker-Token": TOKEN})
     with urllib.request.urlopen(req, timeout=120) as r:
         out = json.load(r)["translatedText"]
     return out if isinstance(out, list) else [out]
@@ -118,7 +120,16 @@ def bad_bn(t, en_src=""):
 
 def main():
     t0 = time.time()
-    items = call(SITE + "/api/worker/queue").get("items", [])
+    try:
+        items = call(SITE + "/api/worker/queue").get("items", [])
+    except Exception as e:
+        # One clean line, exit 0: the timer retries in 3 minutes.
+        # (MAIN_SITE_URL must be the SSH tunnel http://127.0.0.1:3001;
+        # the public https URL is bot-blocked for Python clients,
+        # HTTP 403, which made this unit fail every run.)
+        print(f"queue pull failed: {type(e).__name__} "
+              f"{getattr(e, 'code', '')} site={SITE}")
+        return
     if not items:
         print("queue empty"); return
     results = []
@@ -128,7 +139,9 @@ def main():
     def en_chunk(chunk):
         try: return libre([prepare_src(i["titleCn"][:160]) for i in chunk], "zh-Hans", "en")
         except Exception as e: print("libre en failed", type(e).__name__); return [""] * len(chunk)
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    # 2 chunk workers: the translate gate is the real limiter, and
+    # the worker may have only 2 cores (4 workers just oversubscribe).
+    with ThreadPoolExecutor(max_workers=2) as ex:
         chunk_outs = list(ex.map(en_chunk, chunks))
     for chunk, out in zip(chunks, chunk_outs):
         for i, t in zip(chunk, out):
@@ -152,7 +165,12 @@ def main():
         if en_of.get(i["offerId"]): r["en"] = en_of[i["offerId"]]
         if bn_of.get(i["offerId"]): r["bn"] = bn_of[i["offerId"]]
         if "en" in r or "bn" in r: results.append(r)
-    applied = call(SITE + "/api/worker/queue", {"results": results}).get("applied", 0) if results else 0
+    try:
+        applied = call(SITE + "/api/worker/queue", {"results": results}).get("applied", 0) if results else 0
+    except Exception as e:
+        print(f"queue post-back failed: {type(e).__name__} "
+              f"{getattr(e, 'code', '')} results={len(results)}")
+        return
     print(f"items={len(items)} en={sum(1 for v in en_of.values() if v)} bn={sum(1 for v in bn_of.values() if v)} applied={applied} {time.time()-t0:.1f}s")
 
 if __name__ == "__main__":
