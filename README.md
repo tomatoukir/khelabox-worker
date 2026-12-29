@@ -35,6 +35,14 @@ server.
   Firefox) and CloakBrowser (stealth Chromium, key required) are
   optional alternative engines. Off unless installed (`--with-browser`);
   the worker never calls 1688 or holds supplier credentials/budget.
+- **skybuybd links via public API** — skybuybd product pages are
+  Cloudflare-challenged from datacenter IPs, but the product code
+  encodes the 1688 offer ID and their API host serves the product
+  description images unauthenticated. The worker decodes the ID,
+  returns the first alicdn image as `imageUrl` plus `offerId`
+  (`captureMethod: "skybuybd-api"`, no browser spent); the main site
+  resolves the title from `offerId` via its 1688 API or image-searches
+  the photo. `ENABLE_SKYBUYBD_API=0` disables.
 - **Optional supplier API proxy** (separate module, fail-closed) —
   forwards allowlisted supplier API calls with *your own* credential
   appended server-side, explicit reason-per-host rules, daily budget

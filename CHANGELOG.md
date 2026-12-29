@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.6.0
+- **skybuybd API extractor**: skybuybd.com product pages are
+  Cloudflare-challenged from datacenter IPs (Patchright/Chrome and
+  Camoucat both blocked proxy-free, verified 2026-12-29), but their
+  public API host is not. The product code encodes the 1688 offer ID
+  (slug = `abb-0` + each digit +5 mod 10); the worker decodes it and
+  calls `GET api.skybuybd.com/v1/customer/description/abb-<offerId>`
+  (hard-coded host, validated digits only, pinned-IP SSRF-safe fetch,
+  no auth), returning the first alicdn product image as `imageUrl`
+  plus `offerId` and `captureMethod: "skybuybd-api"` — no browser
+  spent, even when `browserFallback: true`. No title from this API:
+  main site resolves title from `offerId` via its 1688 API or
+  image-searches `imageUrl`. Any API failure falls through to the
+  normal static/browser paths. Kill switch: `ENABLE_SKYBUYBD_API=0`.
+
 ## 1.5.0
 - **Camoucat capture engine** (free, proxy-free): `BROWSER_ENGINE=
   camoucat` (alias `camoufox`) selects Camoucat — the Dec 2026

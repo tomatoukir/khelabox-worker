@@ -538,6 +538,86 @@ def _valid_image_url(raw, base_url, deadline):
     return url[:1000]
 
 
+# ---------------------------------------------------------- skybuybd API
+# skybuybd.com product pages sit behind a Cloudflare challenge that
+# blocks datacenter IPs (verified 2026-12-29: Patchright/Chrome and
+# Camoucat both blocked proxy-free), but their public API host is not
+# challenged. The product code is an encoded 1688 offer ID: their JS
+# builds the slug as "abb-0" + each offer digit shifted +5 mod 10, so
+# decoding is digit-5. GET api.skybuybd.com/v1/customer/description/
+# abb-<offerId> returns JSON whose "result" is the 1688 description
+# HTML with alicdn product images. No auth. Host is hard-coded; the
+# only user input is validated digits, fetched via the same pinned-IP
+# SSRF-safe path as every other fetch.
+_SKYBUYBD_HOSTS = ("skybuybd.com", "www.skybuybd.com")
+_SKYBUYBD_API_HOST = "api.skybuybd.com"
+_SKYBUYBD_PATH = re.compile(r"^/product/abb-(\d{8,20})/?$")
+
+
+def skybuybd_offer_id(url):
+    """Decoded 1688 offer ID for a skybuybd product URL, else ''."""
+    try:
+        parts = urllib.parse.urlsplit(str(url or "").strip())
+    except Exception:
+        return ""
+    if parts.scheme.lower() not in ("http", "https"):
+        return ""
+    if (parts.hostname or "").lower() not in _SKYBUYBD_HOSTS:
+        return ""
+    m = _SKYBUYBD_PATH.match(parts.path or "")
+    if not m:
+        return ""
+    digits = m.group(1)
+    if len(digits) > 13 and digits.startswith("0"):
+        digits = digits[1:]  # "abb-0" prefix from their slug builder
+    offer = "".join(str((int(d) - 5) % 10) for d in digits)
+    if offer.startswith("0") or not (8 <= len(offer) <= 16):
+        return ""
+    return offer
+
+
+def _skybuybd_extract(url, base, deadline):
+    """Result dict on success, None to fall through to normal paths."""
+    if os.environ.get("ENABLE_SKYBUYBD_API", "1").strip() == "0":
+        return None
+    offer_id = skybuybd_offer_id(url)
+    if not offer_id:
+        return None
+    try:
+        status, _headers, body = _fetch_once(
+            "https", _SKYBUYBD_API_HOST, 443,
+            f"/v1/customer/description/abb-{offer_id}",
+            min(deadline, time.time() + 10.0))
+        if status != 200:
+            return None
+        payload = json.loads(body.decode("utf-8", "replace"))
+        desc = payload.get("result") if isinstance(payload, dict) else ""
+        if not isinstance(desc, str) or not desc:
+            return None
+    except Exception:
+        return None
+    parser = _PageParser()
+    try:
+        parser.feed(desc)
+    except Exception:
+        return None
+    image_url = ""
+    for img in parser.imgs:
+        src = (img.get("src") or "").strip()
+        if "alicdn.com" not in src.lower():
+            continue
+        image_url = _valid_image_url(src, url, deadline)
+        if image_url:
+            break
+    if not image_url:
+        return None
+    # No title from this API: main site resolves it from offerId via
+    # its 1688 API, or image-searches imageUrl.
+    return {**base, "ok": True, "title": base.get("slugTitle", ""),
+            "imageUrl": image_url, "offerId": offer_id,
+            "captureMethod": "skybuybd-api"}
+
+
 # ------------------------------------------------------------ public API
 def _extract_static(url):
     """Static (no-browser) extraction. Never raises."""
@@ -563,6 +643,11 @@ def _extract_static(url):
         return {**base, "errorCode": "rate-limited"}
     try:
         deadline = time.time() + TOTAL_DEADLINE_S
+        skybuy = _skybuybd_extract(url, base, deadline)
+        if skybuy is not None:
+            result = skybuy
+            result["image"] = result.get("imageUrl", "")
+            return result
         final_url, content_type, body = _fetch_page(url, deadline)
         final_host = (urllib.parse.urlsplit(final_url).hostname or "").lower()
         if content_type.startswith("image/"):
@@ -639,6 +724,8 @@ def extract_product(url, browser_fallback=None):
     result = _extract_static(url)
     if browser_fallback is False:
         return result
+    if result.get("captureMethod") == "skybuybd-api":
+        return result  # API already resolved it; never spend a browser
     forced = browser_fallback is True
     if result.get("errorCode") in ("invalid", "rate-limited"):
         return result  # SSRF-rejected / throttled: never reach the browser
