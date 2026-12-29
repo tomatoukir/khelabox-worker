@@ -5,7 +5,7 @@ After=network.target
 User=shopworker
 Group=shopworker
 WorkingDirectory=/opt/shop-worker/src
-# Browser capture (optional, Patchright default / CloakBrowser) needs
+# Browser capture (optional, Patchright default / Camoucat / CloakBrowser) needs
 # a writable HOME, browser binaries, persistent profile, and caches;
 # all live in the ReadWritePaths dirs below (created by install.sh).
 # worker.env (EnvironmentFile, read after) can override these.
@@ -13,9 +13,10 @@ Environment=HOME=/opt/shop-worker/browser-cache
 Environment=XDG_CACHE_HOME=/opt/shop-worker/browser-cache/.cache
 Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/shop-worker/browsers
 Environment=PATCHRIGHT_PROFILE_DIR=/opt/shop-worker/browser-profile
+Environment=CAMOUCAT_PROFILE_DIR=/opt/shop-worker/camoucat-profile
 Environment=CLOAKBROWSER_CACHE_DIR=/opt/shop-worker/cloak-cache
 EnvironmentFile=-/etc/shop-worker/worker.env
-# venv python so the optional patchright/cloakbrowser packages
+# venv python so the optional patchright/camoucat/cloakbrowser packages
 # (install.sh --with-browser) are importable; stdlib-only code runs
 # fine in the venv. Headed capture is Patchright best practice, so
 # wrap in xvfb-run when available (BROWSER_HEADLESS=1 in worker.env
@@ -27,6 +28,6 @@ RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/opt/shop-worker/browsers /opt/shop-worker/browser-profile /opt/shop-worker/browser-cache /opt/shop-worker/cloak-cache
+ReadWritePaths=/opt/shop-worker/browsers /opt/shop-worker/browser-profile /opt/shop-worker/camoucat-profile /opt/shop-worker/browser-cache /opt/shop-worker/cloak-cache
 [Install]
 WantedBy=multi-user.target

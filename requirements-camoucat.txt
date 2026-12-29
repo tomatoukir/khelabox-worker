@@ -1,0 +1,14 @@
+# OPTIONAL Camoucat engine for the browser capture fallback
+# (BROWSER_ENGINE=camoucat; Patchright is the free default, see
+# requirements-browser.txt). Camoucat is the Dec 2026 rename of
+# Camoufox (Mozilla C&D): patched Firefox with C++-level fingerprint
+# spoofing, browser MPL-2.0 / launcher MIT, still beta/pre-1.0,
+# Firefox identities only, NO license key, NO proxy required.
+# Not installed by default: install.sh --with-camoucat (alias
+# --with-camoufox), or Docker build arg WITH_CAMOUCAT=1. The worker
+# runs stdlib-only without this. `camoucat fetch` downloads the
+# paired Firefox build into the service HOME cache
+# (/opt/shop-worker/browser-cache); Python >= 3.11 required.
+# If the package/browser is unavailable at capture time, the worker
+# falls back to Patchright automatically.
+camoucat

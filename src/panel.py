@@ -55,7 +55,8 @@ CONFIG_KEYS = ("PANEL_EMAIL", "WORKER_BIND", "WORKER_API_PORT", "TRANSLATE_PORT"
                "BROWSER_ENGINE", "ENABLE_BROWSER_FALLBACK",
                "BROWSER_HEADLESS", "BROWSER_TIMEOUT_S",
                "BROWSER_LOCALE", "BROWSER_TIMEZONE", "BROWSER_HUMANIZE",
-               "PATCHRIGHT_CHANNEL",
+               "PATCHRIGHT_CHANNEL", "PATCHRIGHT_PROFILE_DIR",
+               "CAMOUCAT_PROFILE_DIR",
                "ENABLE_CLOAK_FALLBACK", "CLOAK_HEADLESS",
                "CLOAK_HUMANIZE", "CLOAK_TIMEOUT_S")
 TRANSLATE_PAIRS = {("zh", "en"), ("en", "bn"), ("en", "zh"), ("bn", "en")}
@@ -640,7 +641,7 @@ DASH = """<div class="shell">
 <label>Text <textarea id="ttext" rows="3" maxlength="500" placeholder="Text to translate"></textarea></label>
 <div class="row"><button onclick="testTranslate()">Translate</button></div><pre id="tout" hidden></pre></section>
 <section class="card"><h2>External Link Extractor</h2>
-<p class="hint">Paste another shop product link to extract its photo and title. Non-1688 links may use the browser capture fallback (Patchright by default) when enabled; the screenshot itself is not shown here (hasScreenshot only).</p>
+<p class="hint">Paste another shop product link to extract its photo and title. Non-1688 links may use the browser capture fallback (Patchright by default; Camoucat/cloak optional) when enabled; the screenshot itself is not shown here (hasScreenshot only).</p>
 <label>Product URL <input id="eurl" type="url" placeholder="https://shop.example/product/1"></label>
 <div class="row"><button class="org" onclick="testExtract()">Extract photo / title</button></div><pre id="eout" hidden></pre>
 <h2 style="margin-top:22px">Health &amp; Update</h2><div id="upd" class="mut">Loading…</div>

@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.5.0
+- **Camoucat capture engine** (free, proxy-free): `BROWSER_ENGINE=
+  camoucat` (alias `camoufox`) selects Camoucat — the Dec 2026
+  rename of Camoufox (Mozilla C&D; old PyPI package is a redirect) —
+  patched Firefox with C++-level fingerprint spoofing (browser
+  MPL-2.0, launcher MIT, beta/pre-1.0, Firefox identities only),
+  host-coherent `os="linux"`, persistent profile
+  (`CAMOUCAT_PROFILE_DIR=/opt/shop-worker/camoucat-profile`),
+  headed under Xvfb, opt-in locale, humanize, same SSRF route
+  guard / challenge wait+reload / screenshot flow
+  (`camoucat-element|viewport|blocked|dom`). If Camoucat's
+  package/browser is unavailable, capture automatically falls back
+  to Patchright in the same request; a Camoucat `blocked` result
+  does not chain another engine. `install.sh --with-camoucat`
+  (alias `--with-camoufox`, implies `--with-browser`) installs the
+  launcher (`requirements-camoucat.txt`), runs `camoucat fetch` as
+  shopworker, adds Firefox runtime deps, and selects the engine;
+  `--with-browser` alone keeps Patchright. Docker
+  `WITH_CAMOUCAT=1` likewise (selected only via runtime
+  `BROWSER_ENGINE=camoucat`). Honest limits: beta software, Firefox
+  identity, heavier RAM, datacenter-IP reputation can still be
+  challenged proxy-free.
+
 ## 1.4.0
 - Own stealth improvements on Patchright, **proxy-free by default**
   (no proxy required/configured; `BROWSER_PROXY` remains an optional

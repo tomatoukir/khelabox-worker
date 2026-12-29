@@ -11,6 +11,9 @@ services:
         WITH_BROWSER: "${WITH_BROWSER:-0}"
         # WITH_CHROME=1: real Google Chrome channel (amd64, no proxy).
         WITH_CHROME: "${WITH_CHROME:-0}"
+        # WITH_CAMOUCAT=1: Camoucat patched Firefox (free, no key,
+        # no proxy); select it with BROWSER_ENGINE=camoucat in .env.
+        WITH_CAMOUCAT: "${WITH_CAMOUCAT:-0}"
         WITH_CLOAK: "${WITH_CLOAK:-0}"
     restart: unless-stopped
     env_file: .env
@@ -28,9 +31,11 @@ services:
       - models:/opt/shop-worker/packages
       - browsers:/opt/shop-worker/browsers
       - browser-profile:/opt/shop-worker/browser-profile
+      - camoucat-profile:/opt/shop-worker/camoucat-profile
       - cloak-cache:/opt/shop-worker/cloak-cache
 volumes:
   models:
   browsers:
   browser-profile:
+  camoucat-profile:
   cloak-cache:

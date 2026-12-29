@@ -42,8 +42,8 @@ SSRF safety (the URL is customer-supplied, so treat it as hostile):
     verified 2026-12-29) returns errorCode "blocked" plus a
     slug-derived title so the site can keyword-search instead. ONLY
     when the operator installs the browser capture fallback (see
-    browser_capture.py; Patchright by default, free/no key, or
-    CloakBrowser with a license key) does a blocked/no-photo/timeout
+    browser_capture.py; Patchright by default, free/no key,
+    Camoucat free patched Firefox, or CloakBrowser with a key) does a blocked/no-photo/timeout
     non-1688 link fall back to a rendered browser capture, returning the
     product imageUrl + a JPEG screenshot (imageBase64) for the main
     site to run its existing 1688 image search. 1688 links never use
@@ -625,13 +625,14 @@ def extract_product(url, browser_fallback=None):
     """Never raises. Returns the dict the site consumes.
 
     Static extraction first. The optional browser capture
-    (browser_capture.py, lazy import; Patchright default, CloakBrowser
-    optional) runs only for non-1688 hosts when
+    (browser_capture.py, lazy import; Patchright default,
+    Camoucat/CloakBrowser optional) runs only for non-1688 hosts when
     static fails with blocked/no-photo/timeout, or when the caller
     explicitly forces it with browser_fallback=True; False disables
     it for this request. When capture is unavailable (package/binary
     missing, cloak license missing, disabled, 1688 host) the static
-    result is returned unchanged. A successful capture adds
+    result is returned unchanged (Camoucat unavailability first falls
+    back to Patchright inside capture_product). A successful capture adds
     imageBase64 (JPEG screenshot, preferred by the main site's 1688
     image search), imageContentType, captureMethod and browserEngine
     alongside the usual fields."""

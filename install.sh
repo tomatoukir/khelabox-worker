@@ -4,13 +4,18 @@
 # replaceable programs + public translation models; stores no shop data.
 #   sudo bash install.sh [--dry-run] [--no-firewall] [--skip-models]
 #                        [--panel-email=you@example.com] [--panel-password=...]
-#                        [--non-interactive] [--with-browser|--with-chrome]
+#                        [--non-interactive] [--with-browser|--with-chrome|--with-camoucat]
 # --with-browser (opt-in): Chromium system deps/fonts/Xvfb + Patchright
 # (free, Apache-2.0, NO license key) in the venv for the non-1688
 # capture fallback; downloads the bundled Chromium as shopworker into
 # /opt/shop-worker/browsers. No proxy needed or configured.
 # --with-chrome implies --with-browser and additionally installs real
 # Google Chrome (amd64, Google apt repo) + PATCHRIGHT_CHANNEL=chrome.
+# --with-camoucat (alias --with-camoufox) implies --with-browser and
+# additionally installs Camoucat (renamed Camoufox: patched Firefox,
+# free, no key, no proxy; beta, Firefox identities only), fetches its
+# Firefox build, and selects it via BROWSER_ENGINE=camoucat. If it is
+# unavailable at capture time the worker falls back to Patchright.
 # --with-cloak is a deprecated alias that
 # also installs the optional CloakBrowser engine; it never prompts
 # for or signs up for a license key: put CLOAKBROWSER_LICENSE_KEY in
@@ -20,13 +25,14 @@
 # password (hidden, twice). Blank password = strong one generated.
 # Automation: PANEL_EMAIL / PANEL_PASSWORD env or flags above.
 set -euo pipefail
-DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0; BROWSER=0; CLOAK=0; CHROME=0
+DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0; BROWSER=0; CLOAK=0; CHROME=0; CAMOUCAT=0
 FLAG_EMAIL=""; FLAG_PASSWORD=""
 for a in "$@"; do case "$a" in
   --dry-run) DRY=1;; --no-firewall) FIREWALL=0;; --skip-models) MODELS=0;;
   --non-interactive) NONINTERACTIVE=1;;
   --with-browser) BROWSER=1;;
   --with-chrome) BROWSER=1; CHROME=1;;
+  --with-camoucat|--with-camoufox) BROWSER=1; CAMOUCAT=1;;
   --with-cloak) BROWSER=1; CLOAK=1;;  # deprecated alias: both engines
   --prompt-panel-login) FORCE_PROMPT=1;;
   --setup-panel-login-only) LOGIN_ONLY=1;;
@@ -150,7 +156,7 @@ if [ "$BROWSER" = 1 ]; then
   # aborting the whole install. NOTE: no grep -q here -- under
   # pipefail, grep -q closing the pipe early SIGPIPEs apt-cache and
   # the check spuriously fails, silently skipping real packages.
-  BROWSER_PKG_SPECS="gnupg fonts-noto fonts-noto-cjk fonts-liberation xvfb libnss3 libnspr4 libdbus-1-3 libatk1.0-0|libatk1.0-0t64 libatk-bridge2.0-0|libatk-bridge2.0-0t64 libcups2|libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2|libasound2t64 libatspi2.0-0|libatspi2.0-0t64 libglib2.0-0|libglib2.0-0t64 libgtk-3-0|libgtk-3-0t64 libx11-6 libxcb1 libxext6 libxi6 libxtst6"
+  BROWSER_PKG_SPECS="gnupg fonts-noto fonts-noto-cjk fonts-liberation xvfb libnss3 libnspr4 libdbus-1-3 libatk1.0-0|libatk1.0-0t64 libatk-bridge2.0-0|libatk-bridge2.0-0t64 libcups2|libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2|libasound2t64 libatspi2.0-0|libatspi2.0-0t64 libglib2.0-0|libglib2.0-0t64 libgtk-3-0|libgtk-3-0t64 libx11-6 libxcb1 libxext6 libxi6 libxtst6 libdbus-glib-1-2 libxt6 libx11-xcb1"
   if [ "$DRY" = 1 ]; then
     echo "[dry-run] apt-get install browser deps (t64-aware): $BROWSER_PKG_SPECS"
   else
@@ -199,7 +205,7 @@ install_google_chrome(){
 }
 if ! id shopworker >/dev/null 2>&1; then run useradd --system --no-create-home --shell /usr/sbin/nologin shopworker; fi
 if [ "$CHROME" = 1 ]; then install_google_chrome; fi
-run mkdir -p "$APP/src" "$APP/packages" "$APP/browsers" "$APP/browser-profile" "$APP/browser-cache" "$APP/cloak-cache" "$ETC"
+run mkdir -p "$APP/src" "$APP/packages" "$APP/browsers" "$APP/browser-profile" "$APP/camoucat-profile" "$APP/browser-cache" "$APP/cloak-cache" "$ETC"
 run cp -a "$SRC_DIR/src/." "$APP/src/"
 run cp -a "$SRC_DIR/config" "$APP/"
 run cp -a "$SRC_DIR/VERSION" "$APP/VERSION"
@@ -211,6 +217,9 @@ if [ "$BROWSER" = 1 ]; then
 fi
 if [ "$CLOAK" = 1 ]; then
   run "$APP/venv/bin/pip" install -q -r "$SRC_DIR/requirements-cloak.txt"
+fi
+if [ "$CAMOUCAT" = 1 ]; then
+  run "$APP/venv/bin/pip" install -q -r "$SRC_DIR/requirements-camoucat.txt"
 fi
 if [ "$MODELS" = 1 ]; then
   for url in $(grep -E '^https://' "$SRC_DIR/config/models.txt"); do
@@ -258,17 +267,24 @@ if [ "$BROWSER" = 1 ]; then
   if [ "$DRY" = 1 ]; then
     echo "[dry-run] browser: Patchright (free, no key, no proxy); download Chromium into $APP/browsers as shopworker; profile $APP/browser-profile"
     if [ "$CHROME" = 1 ]; then echo "[dry-run] chrome: real Google Chrome channel (PATCHRIGHT_CHANNEL=chrome if unset)"; fi
+    if [ "$CAMOUCAT" = 1 ]; then echo "[dry-run] camoucat: patched Firefox (free, no key, no proxy); camoucat fetch as shopworker (HOME=$APP/browser-cache); profile $APP/camoucat-profile; BROWSER_ENGINE=camoucat (Patchright fallback if unavailable)"; fi
     if [ "$CLOAK" = 1 ]; then
       echo "[dry-run] cloak: cache dir $APP/cloak-cache; pre-download binary only if CLOAKBROWSER_LICENSE_KEY already in env/worker.env (never prompt/signup)"
     fi
   else
-    mkdir -p "$APP/browsers" "$APP/browser-profile" "$APP/browser-cache" "$APP/cloak-cache"
-    chown -R shopworker:shopworker "$APP/browsers" "$APP/browser-profile" "$APP/browser-cache" "$APP/cloak-cache"
-    chmod 700 "$APP/browser-profile"
-    # Default engine Patchright unless the operator already chose one.
-    if [ -z "$(get_env BROWSER_ENGINE)" ]; then set_env BROWSER_ENGINE "patchright"; fi
+    mkdir -p "$APP/browsers" "$APP/browser-profile" "$APP/camoucat-profile" "$APP/browser-cache" "$APP/cloak-cache"
+    chown -R shopworker:shopworker "$APP/browsers" "$APP/browser-profile" "$APP/camoucat-profile" "$APP/browser-cache" "$APP/cloak-cache"
+    chmod 700 "$APP/browser-profile" "$APP/camoucat-profile"
+    # Default engine Patchright unless the operator already chose
+    # one; --with-camoucat explicitly selects Camoucat instead.
+    if [ "$CAMOUCAT" = 1 ]; then
+      set_env BROWSER_ENGINE "camoucat"
+    elif [ -z "$(get_env BROWSER_ENGINE)" ]; then
+      set_env BROWSER_ENGINE "patchright"
+    fi
     set_env PLAYWRIGHT_BROWSERS_PATH "$APP/browsers"
     set_env PATCHRIGHT_PROFILE_DIR "$APP/browser-profile"
+    set_env CAMOUCAT_PROFILE_DIR "$APP/camoucat-profile"
     # Locale/timezone stay opt-in env (BROWSER_LOCALE/BROWSER_TIMEZONE):
     # forcing BD values while the egress IP is elsewhere would create
     # a coherence mismatch. No proxy is required or configured.
@@ -293,6 +309,17 @@ if [ "$BROWSER" = 1 ]; then
       echo "WARNING: Patchright Chromium download failed; capture stays unavailable until it succeeds. Re-run: sudo bash install.sh --with-browser" >&2
     else
       echo "Patchright Chromium ready. Capture auto-on for non-1688 links (BROWSER_ENGINE=$(get_env BROWSER_ENGINE))."
+    fi
+    if [ "$CAMOUCAT" = 1 ]; then
+      echo "Camoucat: fetching paired Firefox build (free, no license key)..."
+      # HOME must match the API unit's HOME so the fetched build is
+      # found at capture time; failure only disables this engine
+      # (Patchright fallback), never the install.
+      if ! runuser -u shopworker -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$APP/browser-cache" "$APP/venv/bin/camoucat" fetch; then
+        echo "WARNING: camoucat fetch failed; Camoucat capture unavailable (Patchright fallback stays on). Re-run: sudo bash install.sh --with-camoucat" >&2
+      else
+        echo "Camoucat Firefox ready. Capture engine: $(get_env BROWSER_ENGINE) (Patchright fallback if unavailable)."
+      fi
     fi
     if [ "$CLOAK" = 1 ]; then
       if [ -n "$(get_env CLOAKBROWSER_LICENSE_KEY)" ]; then

@@ -31,8 +31,9 @@ server.
   `imageUrl` to the main site, which prefers the base64 image in its
   existing 1688 image search (no temporary hosting needed). Default
   engine is **Patchright** (free, Apache-2.0 patched Playwright, **no
-  license key**); CloakBrowser (stealth Chromium, key required) is an
-  optional alternative engine. Off unless installed (`--with-browser`);
+  license key**); **Camoucat** (renamed Camoufox, free patched
+  Firefox) and CloakBrowser (stealth Chromium, key required) are
+  optional alternative engines. Off unless installed (`--with-browser`);
   the worker never calls 1688 or holds supplier credentials/budget.
 - **Optional supplier API proxy** (separate module, fail-closed) —
   forwards allowlisted supplier API calls with *your own* credential
@@ -121,8 +122,9 @@ sudo PANEL_EMAIL=you@example.com bash install.sh --non-interactive
 Options: `--dry-run` (print plan), `--no-firewall`, `--skip-models`,
 `--non-interactive`, `--panel-email=`, `--panel-password=`,
 `--with-browser` (optional capture fallback, below), `--with-chrome`
-(same + real Google Chrome, amd64; `--with-cloak` is a deprecated
-alias that also installs CloakBrowser).
+(same + real Google Chrome, amd64), `--with-camoucat` (same +
+Camoucat patched Firefox, selected as the engine; `--with-cloak` is
+a deprecated alias that also installs CloakBrowser).
 
 ### Optional: browser capture for non-1688 links (Patchright, free)
 
@@ -160,6 +162,27 @@ Honest limit: IP reputation dominates — a datacenter IP can still
 be challenged regardless of browser configuration. Bundled Chromium
 lives in `/opt/shop-worker/browsers`; one capture at a time. Docker:
 `WITH_CHROME=1 docker compose up -d --build` (or `WITH_BROWSER=1`).
+
+Optional Camoucat engine instead (free, no key, no proxy):
+`sudo bash install.sh --with-camoucat` (alias `--with-camoufox`)
+installs the `camoucat` launcher, fetches its paired Firefox build,
+creates `/opt/shop-worker/camoucat-profile`, and sets
+`BROWSER_ENGINE=camoucat`. Camoucat is the Dec 2026 rename of
+Camoufox (Mozilla C&D; the old `camoufox` PyPI package is only a
+redirect, and `BROWSER_ENGINE=camoufox` is accepted as an alias):
+patched Firefox with C++-level fingerprint spoofing (browser
+MPL-2.0, launcher MIT), host-coherent `os="linux"` identity, headed
+under Xvfb with a warm persistent profile, same challenge
+wait/reload, passive humanize, SSRF route guard, and screenshot
+flow (`captureMethod: camoucat-element` etc.). Honest limits: still
+beta/pre-1.0, Firefox identities only (some shops treat Firefox
+differently), heavier RAM than Chromium, and datacenter-IP
+reputation can still get challenged — no engine fixes that
+proxy-free. If Camoucat's package/browser is unavailable at capture
+time, the worker automatically falls back to Patchright in the same
+request; a Camoucat `blocked` result does not chain another engine.
+Docker: `WITH_CAMOUCAT=1` build arg + `BROWSER_ENGINE=camoucat` in
+`.env` (the image alone never changes the default engine).
 
 Optional CloakBrowser engine instead: get a free key yourself from
 cloakbrowser.dev, put `CLOAKBROWSER_LICENSE_KEY=<your key>` and
@@ -212,7 +235,7 @@ Branding/hosts/credentials are never hardcoded.
 | `PANEL_UNIT_*` | `shop-worker-*` | Existing-install systemd unit names for translate/api/queue/panel |
 | `PANEL_UPDATE_URL` | *(empty)* | Optional https version file for update checks |
 | `SUPPLIER_DAILY_BUDGET` | *(empty)* | Display only; real budget is sent by main server |
-| `BROWSER_ENGINE` | `patchright` | Capture engine: `patchright` (free, no key) or `cloak` |
+| `BROWSER_ENGINE` | `patchright` | Capture engine: `patchright` (free, no key), `camoucat` (alias `camoufox`; free patched Firefox), or `cloak` |
 | `ENABLE_BROWSER_FALLBACK` | *(unset = auto)* | Auto-on when selected engine usable; `0` off, `1` explicit on. Legacy `ENABLE_CLOAK_FALLBACK` honored as alias |
 | `BROWSER_HEADLESS` | *(unset = auto)* | Unset: headed when `DISPLAY` exists (installer xvfb-run), else headless; `1` forces headless, `0` forces headed |
 | `BROWSER_TIMEOUT_S` | `35` | Capture deadline, clamped 5–90 (legacy `CLOAK_TIMEOUT_S` alias) |
@@ -222,6 +245,7 @@ Branding/hosts/credentials are never hardcoded.
 | `PATCHRIGHT_CHANNEL` | *(empty)* | Empty = bundled Chromium; `chrome` = real Google Chrome (`install.sh --with-chrome`) |
 | `PATCHRIGHT_PROFILE_DIR` | `/opt/shop-worker/browser-profile` | Persistent browser profile, replaceable |
 | `PLAYWRIGHT_BROWSERS_PATH` | `/opt/shop-worker/browsers` | Downloaded Chromium binaries |
+| `CAMOUCAT_PROFILE_DIR` | `/opt/shop-worker/camoucat-profile` | Camoucat persistent Firefox profile, replaceable |
 | `CLOAKBROWSER_LICENSE_KEY` | *(empty = cloak off)* | Only for `BROWSER_ENGINE=cloak`; never logged/returned |
 | `CLOAK_HUMANIZE` | `1` | Cloak engine only |
 | `CLOAKBROWSER_CACHE_DIR` | `/opt/shop-worker/cloak-cache` | Cloak ~200MB binary cache, replaceable |
@@ -262,7 +286,7 @@ sudo bash uninstall.sh --purge       # also remove config + user
 bash scripts/healthcheck.sh
 python3 tests/test_smoke.py          # local mock: health, auth, fail-closed
 python3 tests/test_panel.py          # panel: login, masking, tests, logs
-python3 tests/test_browser_capture.py  # fake patchright/cloak: fallback, SSRF guard
+python3 tests/test_browser_capture.py  # fake patchright/camoucat/cloak: fallback, SSRF guard
 ```
 
 ## Troubleshooting

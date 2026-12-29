@@ -20,12 +20,21 @@ Engines (BROWSER_ENGINE):
     --lang + TZ env for locale/timezone (no CDP emulation), WebRTC
     UDP leak prevention when a proxy is set, and passive human-like
     scroll/mouse movement (BROWSER_HUMANIZE, never clicks/captcha).
+  - ``camoucat``: free Camoucat (renamed from Camoufox, Dec 2026;
+    ``camoufox`` is accepted as an alias) patched Firefox with
+    C++-level fingerprint spoofing (browser MPL-2.0, launcher MIT,
+    still beta/pre-1.0, Firefox identities only). No license key,
+    no proxy. Persistent profile (CAMOUCAT_PROFILE_DIR), host-coherent
+    ``os="linux"`` fingerprint. If Camoucat is selected but its
+    package/browser is unavailable, capture falls back to Patchright
+    in the same request; a Camoucat ``blocked`` result does not chain
+    another engine (time budget).
   - ``cloak``: optional CloakBrowser stealth Chromium. Only attempted
     when the package is installed AND CLOAKBROWSER_LICENSE_KEY is set;
     without a key we never launch, so the library can never prompt for
     / sign up for a key from inside the service.
 
-Both engines are imported lazily, only when a capture is actually
+All engines are imported lazily, only when a capture is actually
 attempted, so the worker still runs stdlib-only without them. Missing
 package/browser binary/disabled gracefully returns None and the caller
 keeps the static result.
@@ -58,6 +67,9 @@ _semaphore = threading.BoundedSemaphore(1)  # one browser capture at a time
 
 class _CaptureUnavailable(Exception):
     """Engine package/binary/profile unavailable: caller keeps static."""
+
+
+_UNAVAILABLE = object()  # _capture_with_engine: engine unusable
 
 _BLOCK_PHRASES = (
     "verify you are human", "verify that you are human",
@@ -99,11 +111,14 @@ def _env_first(*names):
 
 
 def browser_engine():
-    """Selected engine: 'patchright' (default) or 'cloak'; '' if the
-    operator set an unknown BROWSER_ENGINE (capture stays off)."""
+    """Selected engine: 'patchright' (default), 'camoucat' (alias
+    'camoufox', the pre-rename name), or 'cloak'; '' if the operator
+    set an unknown BROWSER_ENGINE (capture stays off)."""
     raw = (os.environ.get("BROWSER_ENGINE") or "patchright").strip().lower()
     if raw in ("patchright",):
         return "patchright"
+    if raw in ("camoucat", "camoufox"):
+        return "camoucat"
     if raw in ("cloak", "cloakbrowser"):
         return "cloak"
     return ""
@@ -171,6 +186,13 @@ def _load_patchright_module():
     return importlib.import_module("patchright.sync_api")
 
 
+def _load_camoucat_module():
+    """Import camoucat.sync_api or raise ImportError (test seam).
+    Camoufox was renamed Camoucat in Dec 2026; the old camoufox PyPI
+    package is only a redirect, so we import the new name."""
+    return importlib.import_module("camoucat.sync_api")
+
+
 def _importable(name):
     if name in sys.modules:
         return sys.modules[name] is not None
@@ -197,14 +219,17 @@ def browser_enabled():
     """Explicit 0 -> off. Explicit 1 -> operator on (capture still
     refuses gracefully if the engine is unusable: patchright package/
     binary missing, or cloak package/license key missing). Unset ->
-    auto-on when the selected engine looks usable: patchright package
-    importable (no key needed), or cloak package + license key."""
+    auto-on when the selected engine looks usable: patchright or
+    camoucat package importable (no key needed), or cloak package +
+    license key."""
     setting = _enable_setting()
     if setting is not None:
         return setting
     engine = browser_engine()
     if engine == "patchright":
         return _importable("patchright")
+    if engine == "camoucat":
+        return _importable("camoucat")
     if engine == "cloak":
         return bool(os.environ.get("CLOAKBROWSER_LICENSE_KEY")) \
             and _importable("cloakbrowser")
@@ -218,6 +243,10 @@ def cloak_enabled():
 
 def patchright_enabled():
     return browser_engine() == "patchright" and browser_enabled()
+
+
+def camoucat_enabled():
+    return browser_engine() == "camoucat" and browser_enabled()
 
 
 class _RouteGuard:
@@ -529,6 +558,87 @@ def _open_cloak_page(license_key):
     return [context, browser], context, page
 
 
+class _ContextManagerClosable:
+    """Adapter so a context manager (Camoucat) fits the closables
+    list: close() runs __exit__ exactly once."""
+
+    def __init__(self, manager):
+        self._manager = manager
+        self._closed = False
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self._manager.__exit__(None, None, None)
+
+
+def _open_camoucat_page():
+    """(closables, context, page) for the free Camoucat engine
+    (patched Firefox, renamed from Camoufox). Raises
+    _CaptureUnavailable when the package, fetched browser build, or
+    profile dir is unusable; the caller then falls back to
+    Patchright. No proxy by default; BROWSER_PROXY stays an optional
+    env passed as a Playwright proxy dict (creds out of argv)."""
+    try:
+        sync_api = _load_camoucat_module()
+    except Exception:
+        raise _CaptureUnavailable("camoucat package missing")
+    profile_dir = (_env_first("CAMOUCAT_PROFILE_DIR")
+                   or "/opt/shop-worker/camoucat-profile")
+    try:
+        os.makedirs(profile_dir, exist_ok=True)
+    except Exception:
+        raise _CaptureUnavailable("profile dir not writable")
+    base_kwargs = {
+        "persistent_context": True,
+        "user_data_dir": profile_dir,
+        "headless": _headless(),
+        # Host-coherent fingerprint OS: the VPS is Linux, so present
+        # a Linux Firefox identity rather than a Windows/macOS one
+        # whose fonts/GPU would mismatch the host.
+        "os": "linux",
+    }
+    optional_kwargs = {}
+    if _humanize_enabled("camoucat"):
+        optional_kwargs["humanize"] = True
+    locale = _browser_locale()
+    if locale:
+        # Opt-in only: a locale that mismatches the egress IP's
+        # apparent location is itself a tell (no proxy by default).
+        optional_kwargs["locale"] = locale
+    proxy = _proxy_url()
+    if proxy:
+        base_kwargs["proxy"] = _proxy_dict(proxy)  # never logged
+
+    def _enter(kwargs):
+        manager = sync_api.Camoucat(**kwargs)
+        context = manager.__enter__()
+        return manager, context
+
+    try:
+        try:
+            manager, context = _enter({**base_kwargs, **optional_kwargs})
+        except TypeError:
+            if not optional_kwargs:
+                raise
+            # Older/newer launcher without humanize/locale kwargs:
+            # retry once with only the core options.
+            manager, context = _enter(base_kwargs)
+    except Exception as e:
+        msg = str(e).lower()
+        if any(t in msg for t in ("executable doesn't exist",
+                                  "executable does not exist",
+                                  "camoucat fetch", "camoufox fetch",
+                                  "no such file", "not found",
+                                  "missing", "not installed",
+                                  "download")):
+            raise _CaptureUnavailable("camoucat browser unavailable")
+        raise
+    page = context.pages[0] if getattr(context, "pages", None) \
+        else context.new_page()
+    return [_ContextManagerClosable(manager)], context, page
+
+
 def _challenge_pending(page):
     try:
         title = (page.title() or "").lower()
@@ -607,53 +717,28 @@ def _clean_final_url(url):
         return url
 
 
-def capture_product(url, slug=""):
-    """Render a non-1688 product page and capture its photo.
-
-    Returns None when capture is unavailable/excluded (disabled, 1688
-    host, engine package/binary missing, cloak license key missing)
-    so the caller can keep the static result. Otherwise returns an
-    extract_product-compatible dict with browserEngine; on success it
-    carries imageUrl + image alias, and usually imageBase64 (JPEG
-    screenshot) + imageContentType + captureMethod. Never raises,
-    never logs the URL query, proxy, or license key."""
-    url = str(url or "").strip()[:1000]
-    host = ""
-    try:
-        host = (urllib.parse.urlsplit(url).hostname or "").lower()
-    except Exception:
-        pass
-    engine = browser_engine()
-    if not host or is_1688_host(host) or not engine or not browser_enabled():
-        return None
-    license_key = os.environ.get("CLOAKBROWSER_LICENSE_KEY") or ""
-    if engine == "cloak" and not license_key:
-        return None  # never launch keyless: no signup prompt in-service
-
+def _capture_with_engine(engine, url, host, slug, deadline, license_key):
+    """One capture attempt with a single engine. Returns a result
+    dict, _UNAVAILABLE when the engine package/browser is unusable,
+    or None when the page redirected to 1688. The caller holds the
+    one-capture semaphore."""
     base = {"ok": False, "title": "", "image": "", "imageUrl": "",
             "finalUrl": url, "host": host, "cached": False,
             "slugTitle": slug, "browserEngine": engine}
-    deadline = time.time() + _timeout_s()
-    try:
-        _scheme, vhost, port, _path = _ep._validate_url(url)
-        _ep._public_ips(vhost, port, deadline)
-    except _ep.ExtractError as e:
-        return {**base, "errorCode": e.code}
-
-    if not _semaphore.acquire(timeout=3):
-        return {**base, "errorCode": "rate-limited"}
     closables = []
     try:
         try:
             if engine == "patchright":
                 closables, context, page = _open_patchright_page()
+            elif engine == "camoucat":
+                closables, context, page = _open_camoucat_page()
             else:
                 closables, context, page = _open_cloak_page(license_key)
         except _CaptureUnavailable as e:
             # Safe to log: our own reason strings, no URL/proxy/key.
             print(f"[browser-capture] unavailable engine={engine}: {e}",
                   flush=True)
-            return None  # graceful: caller keeps the static result
+            return _UNAVAILABLE
         guard = _RouteGuard(deadline)
         try:
             (context or page).route("**/*", guard)
@@ -686,7 +771,8 @@ def capture_product(url, slug=""):
                 timeout=max(500, min(8000, int((deadline - time.time()) * 1000))))
         except Exception:
             pass  # long-polling shops never go idle; DOM is enough
-        if engine == "patchright" and _humanize_enabled(engine):
+        if engine in ("patchright", "camoucat") \
+                and _humanize_enabled(engine):
             _human_passive(page, deadline)
         else:
             try:
@@ -736,4 +822,59 @@ def capture_product(url, slug=""):
                         obj.close()
             except Exception:
                 pass
+
+
+def capture_product(url, slug=""):
+    """Render a non-1688 product page and capture its photo.
+
+    Returns None when capture is unavailable/excluded (disabled, 1688
+    host, engine package/binary missing, cloak license key missing)
+    so the caller can keep the static result. Otherwise returns an
+    extract_product-compatible dict with browserEngine; on success it
+    carries imageUrl + image alias, and usually imageBase64 (JPEG
+    screenshot) + imageContentType + captureMethod. When Camoucat is
+    selected but unavailable, Patchright is tried in the same
+    request (same deadline); a Camoucat blocked result does not
+    chain another engine. Never raises, never logs the URL query,
+    proxy, or license key."""
+    url = str(url or "").strip()[:1000]
+    host = ""
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    except Exception:
+        pass
+    engine = browser_engine()
+    if not host or is_1688_host(host) or not engine or not browser_enabled():
+        return None
+    license_key = os.environ.get("CLOAKBROWSER_LICENSE_KEY") or ""
+    if engine == "cloak" and not license_key:
+        return None  # never launch keyless: no signup prompt in-service
+
+    base = {"ok": False, "title": "", "image": "", "imageUrl": "",
+            "finalUrl": url, "host": host, "cached": False,
+            "slugTitle": slug, "browserEngine": engine}
+    deadline = time.time() + _timeout_s()
+    try:
+        _scheme, vhost, port, _path = _ep._validate_url(url)
+        _ep._public_ips(vhost, port, deadline)
+    except _ep.ExtractError as e:
+        return {**base, "errorCode": e.code}
+
+    if not _semaphore.acquire(timeout=3):
+        return {**base, "errorCode": "rate-limited"}
+    try:
+        result = _capture_with_engine(engine, url, host, slug,
+                                      deadline, license_key)
+        if result is _UNAVAILABLE and engine == "camoucat" \
+                and time.time() + 5 < deadline:
+            # Camoucat package/browser unavailable: fall back to the
+            # free default engine instead of giving up. A blocked
+            # Camoucat result is a dict, so it never reaches here,
+            # and a 1688 redirect (None) does not chain either.
+            print("[browser-capture] camoucat unavailable; "
+                  "falling back to patchright", flush=True)
+            result = _capture_with_engine("patchright", url, host, slug,
+                                          deadline, license_key)
+        return None if result is _UNAVAILABLE else result
+    finally:
         _semaphore.release()

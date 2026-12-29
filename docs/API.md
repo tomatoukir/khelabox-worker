@@ -23,13 +23,15 @@ touch the browser. For other shops, static extraction runs first; if
 it fails with `blocked`/`no-photo`/`timeout` (JS shells, bot walls)
 and the operator enabled capture (`install.sh --with-browser`, see
 README), the worker renders the page in a real browser — Patchright
-by default (free, Apache-2.0, no license key; `BROWSER_ENGINE=cloak`
-selects the optional CloakBrowser engine, which needs a key) —
+by default (free, Apache-2.0, no license key;
+`BROWSER_ENGINE=camoucat` (alias `camoufox`) selects the free
+Camoucat patched-Firefox engine, and `BROWSER_ENGINE=cloak` the
+optional CloakBrowser engine, which needs a key) —
 screenshots the product image element (or viewport), and adds to the
 response: `imageBase64` (JPEG screenshot, ≤ ~1.5 MB raw),
 `imageContentType: "image/jpeg"`, `browserEngine:
-"patchright"|"cloak"`, `captureMethod:
-"patchright-element"|"patchright-viewport"|"cloak-element"|"cloak-viewport"`,
+"patchright"|"camoucat"|"cloak"`, `captureMethod:
+"<engine>-element"|"<engine>-viewport"|"<engine>-blocked"|"<engine>-dom"`,
 plus the rendered-DOM `imageUrl` when found. Optional request field
 `browserFallback`: `true` forces capture for a non-1688 link, `false`
 disables it for that request; omitted = automatic as above.
@@ -42,7 +44,12 @@ uploaded/base64 images, so no temporary hosting is needed); use
 `imageUrl` only as fallback. Cache/budget decisions stay on main.
 Capture takes up to ~`BROWSER_TIMEOUT_S` (default 35 s) on top of the
 static attempt, one at a time; set client timeouts accordingly.
-No proxy is required: Patchright capture is headed under Xvfb with a
+No proxy is required for any engine. Camoucat (renamed Camoufox,
+Dec 2026; beta, Firefox identities only) spoofs fingerprints at the
+Firefox C++ level with a host-coherent Linux identity; if its
+package/browser is unavailable the worker falls back to Patchright
+in the same request, while a Camoucat `blocked` result does not
+chain another engine. Patchright capture is headed under Xvfb with a
 warm persistent profile, real Chrome when installed
 (`install.sh --with-chrome`), automation-flag suppression, passive
 human-like scroll/mouse (`BROWSER_HUMANIZE`), and a bounded wait +

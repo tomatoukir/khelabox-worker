@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser capture fallback tests with fake patchright/cloakbrowser.
+"""Browser capture fallback tests with fake patchright/camoucat/cloak.
 
 No network, no real browser/binary download, no license signup: fake
 modules are injected into sys.modules and DNS/static fetch are stubbed.
@@ -31,6 +31,7 @@ for k in ("BROWSER_ENGINE", "ENABLE_BROWSER_FALLBACK", "BROWSER_HEADLESS",
           "CLOAKBROWSER_LICENSE_KEY", "DISPLAY"):
     os.environ.pop(k, None)
 os.environ["PATCHRIGHT_PROFILE_DIR"] = tempfile.mkdtemp(prefix="sw-profile-")
+os.environ["CAMOUCAT_PROFILE_DIR"] = tempfile.mkdtemp(prefix="sw-camo-profile-")
 
 import extract_product as ep  # noqa: E402
 import browser_capture as bc  # noqa: E402
@@ -39,6 +40,10 @@ ELEMENT_JPEG = b"\xff\xd8\xff\xe0fake-element-jpeg"
 VIEWPORT_JPEG = b"\xff\xd8\xff\xe0fake-viewport-jpeg"
 PATCHRIGHT_LAUNCHES = []
 CLOAK_LAUNCHES = []
+CAMOUCAT_LAUNCHES = []
+CAMOUCAT_CLOSED = [0]
+CAMOUCAT_ERROR = [None]  # exception to raise on __enter__, if set
+CAMOUCAT_TYPEERROR_OPTIONAL = [False]  # reject humanize/locale kwargs
 PAGE_DATA = {}
 PATCHRIGHT_ERROR = [None]  # exception to raise on launch, if set
 PAGE_TITLE = [""]  # override for page.title(); "" = PAGE_DATA title
@@ -198,6 +203,31 @@ fake_cloak = types.ModuleType("cloakbrowser")
 fake_cloak.launch = fake_cloak_launch
 sys.modules["cloakbrowser"] = fake_cloak
 
+# --- fake Camoucat (camoucat.sync_api.Camoucat context manager) ---
+class FakeCamoucat:
+    def __init__(self, **kwargs):
+        CAMOUCAT_LAUNCHES.append(kwargs)
+        if CAMOUCAT_TYPEERROR_OPTIONAL[0] and \
+                ("humanize" in kwargs or "locale" in kwargs):
+            raise TypeError("unexpected keyword argument")
+
+    def __enter__(self):
+        if CAMOUCAT_ERROR[0] is not None:
+            raise CAMOUCAT_ERROR[0]
+        return _new_context()
+
+    def __exit__(self, *exc):
+        CAMOUCAT_CLOSED[0] += 1
+        return False
+
+
+fake_camoucat_sync = types.ModuleType("camoucat.sync_api")
+fake_camoucat_sync.Camoucat = FakeCamoucat
+fake_camoucat = types.ModuleType("camoucat")
+fake_camoucat.sync_api = fake_camoucat_sync
+sys.modules["camoucat"] = fake_camoucat
+sys.modules["camoucat.sync_api"] = fake_camoucat_sync
+
 # --- stub DNS: everything public except private.example ---
 def fake_public_ips(host, port, deadline):
     if host in ("private.example", "127.0.0.1", "localhost"):
@@ -237,6 +267,10 @@ def static_ok(url, deadline):
 def reset(static):
     PATCHRIGHT_LAUNCHES.clear()
     CLOAK_LAUNCHES.clear()
+    CAMOUCAT_LAUNCHES.clear()
+    CAMOUCAT_CLOSED[0] = 0
+    CAMOUCAT_ERROR[0] = None
+    CAMOUCAT_TYPEERROR_OPTIONAL[0] = False
     PATCHRIGHT_ERROR[0] = None
     PAGE_TITLE[0] = ""
     RELOAD_COUNT[0] = 0
@@ -494,5 +528,87 @@ assert bc.browser_headless() is True
 os.environ.pop("DISPLAY", None)
 os.environ.pop("BROWSER_HEADLESS", None)
 print("locale/timezone/humanize/headless OK")
+
+
+# 12) Camoucat engine: free patched Firefox, alias, kwargs, fallback.
+os.environ["BROWSER_ENGINE"] = "camoufox"  # pre-rename alias
+assert bc.browser_engine() == "camoucat" and bc.browser_enabled()
+assert bc.camoucat_enabled()
+reset(static_blocked)
+r = ep.extract_product("https://shop.example/product/remote-control-car-123")
+assert r["ok"] is True and r["browserEngine"] == "camoucat", r
+assert r["captureMethod"] == "camoucat-element", r
+assert base64.b64decode(r["imageBase64"]) == ELEMENT_JPEG, r
+assert len(CAMOUCAT_LAUNCHES) == 1 and not PATCHRIGHT_LAUNCHES
+_ck = CAMOUCAT_LAUNCHES[0]
+assert _ck["persistent_context"] is True, _ck
+assert _ck["user_data_dir"] == os.environ["CAMOUCAT_PROFILE_DIR"], _ck
+assert _ck["os"] == "linux", _ck  # host-coherent fingerprint OS
+assert _ck["headless"] is True, _ck  # no DISPLAY in test env
+assert _ck["humanize"] is True, _ck
+assert "proxy" not in _ck and "locale" not in _ck, _ck  # proxy-free default
+assert CAMOUCAT_CLOSED[0] == 1  # context manager exited properly
+print("camoucat engine + alias + kwargs OK")
+
+# Humanize off + opt-in locale; TypeError on optional kwargs retries.
+os.environ["BROWSER_ENGINE"] = "camoucat"
+os.environ["BROWSER_HUMANIZE"] = "0"
+os.environ["BROWSER_LOCALE"] = "en-BD"
+reset(static_blocked)
+r = ep.extract_product("https://shop.example/product/remote-control-car-123")
+assert r["ok"] is True, r
+_ck = CAMOUCAT_LAUNCHES[0]
+assert "humanize" not in _ck and _ck["locale"] == "en-BD", _ck
+os.environ.pop("BROWSER_HUMANIZE", None)
+os.environ.pop("BROWSER_LOCALE", None)
+reset(static_blocked)
+CAMOUCAT_TYPEERROR_OPTIONAL[0] = True
+r = ep.extract_product("https://shop.example/product/remote-control-car-123")
+assert r["ok"] is True and r["browserEngine"] == "camoucat", r
+assert len(CAMOUCAT_LAUNCHES) == 2, CAMOUCAT_LAUNCHES  # retry w/o optional
+assert "humanize" not in CAMOUCAT_LAUNCHES[1], CAMOUCAT_LAUNCHES
+print("camoucat humanize/locale/TypeError-retry OK")
+
+# Blocked page: camoucat-blocked, and NO Patchright chaining.
+PAGE_DATA = {**PRODUCT_DATA, "title": "Just a moment...",
+             "bodyText": "Enable JavaScript and cookies to continue",
+             "captcha": False, "imgs": []}
+reset(static_blocked)
+r = ep.extract_product("https://shop.example/product/car-1",
+                       browser_fallback=True)
+assert r["ok"] is False and r["errorCode"] == "blocked", r
+assert r["browserEngine"] == "camoucat", r
+assert r["captureMethod"] == "camoucat-blocked", r
+assert "imageBase64" not in r and not PATCHRIGHT_LAUNCHES, r
+PAGE_DATA = PRODUCT_DATA
+print("camoucat blocked, no chaining OK")
+
+# Missing camoucat package -> automatic Patchright fallback.
+_real_camo_loader = bc._load_camoucat_module
+
+
+def missing_camo_loader():
+    raise ImportError("No module named 'camoucat'")
+
+
+bc._load_camoucat_module = missing_camo_loader
+try:
+    reset(static_blocked)
+    r = ep.extract_product(
+        "https://shop.example/product/remote-control-car-123")
+    assert r["ok"] is True and r["browserEngine"] == "patchright", r
+    assert r["captureMethod"] == "patchright-element", r
+    assert len(PATCHRIGHT_LAUNCHES) == 1 and not CAMOUCAT_LAUNCHES
+finally:
+    bc._load_camoucat_module = _real_camo_loader
+# Missing fetched browser build -> same Patchright fallback.
+reset(static_blocked)
+CAMOUCAT_ERROR[0] = Exception(
+    "Browser not installed; please run camoucat fetch first")
+r = ep.extract_product("https://shop.example/product/remote-control-car-123")
+assert r["ok"] is True and r["browserEngine"] == "patchright", r
+assert len(CAMOUCAT_LAUNCHES) == 1 and len(PATCHRIGHT_LAUNCHES) == 1
+os.environ.pop("BROWSER_ENGINE", None)
+print("camoucat unavailable -> patchright fallback OK")
 
 print("BROWSER_CAPTURE_TEST_OK")

@@ -35,6 +35,18 @@
   optional env only, its credentials stay out of browser argv, and
   WebRTC UDP is kept inside the proxy when one is set. Real Chrome
   (`--with-chrome`) comes from Google's signed apt repo (amd64).
+  The optional Camoucat engine (`BROWSER_ENGINE=camoucat`, alias
+  `camoufox`; `install.sh --with-camoucat` / Docker
+  `WITH_CAMOUCAT=1`) is a free patched Firefox (renamed Camoufox,
+  browser MPL-2.0 / launcher MIT, beta/pre-1.0, Firefox identities
+  only) with C++-level fingerprint spoofing and a host-coherent
+  Linux identity; no key, no proxy. Same guard rails (route guard,
+  no login/captcha solving, blocked pages unscreenshotted, one
+  capture at a time); persistent profile at
+  `/opt/shop-worker/camoucat-profile` (mode 700, replaceable, no
+  logins expected). If Camoucat is unavailable at capture time the
+  worker falls back to Patchright; a blocked result does not chain.
+  Fingerprint spoofing does not fix datacenter-IP reputation.
   The optional
   CloakBrowser engine (`BROWSER_ENGINE=cloak`) additionally requires
   `CLOAKBROWSER_LICENSE_KEY` in worker.env. This is the one
@@ -46,13 +58,15 @@
   obvious captcha/login/block pages return `blocked`
   unscreenshotted. Patchright uses a persistent profile
   (`/opt/shop-worker/browser-profile`, replaceable, no logins
-  expected — treat anything in it as disposable); cloak uses a
+  expected — treat anything in it as disposable), Camoucat likewise
+  (`/opt/shop-worker/camoucat-profile`); cloak uses a
   fresh context per capture. One capture at a time, ~35 s cap,
   screenshot ≤ ~1.5 MB JPEG. License key and optional
   `BROWSER_PROXY`/`CLOAK_PROXY` live only in worker.env, are never
   logged/returned, and are masked in the panel; the panel extract
   test strips `imageBase64` (`hasScreenshot` only). Browser binaries
-  (`/opt/shop-worker/browsers`, cloak-cache) are replaceable program
+  (`/opt/shop-worker/browsers`, browser-cache, cloak-cache) are
+  replaceable program
   data, not shop data. The worker still never calls the
   supplier/1688 API for capture — it returns the image to the main
   site, which owns credentials, cache and budget.
