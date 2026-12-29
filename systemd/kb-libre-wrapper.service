@@ -1,0 +1,21 @@
+[Unit]
+Description=ShopWorker LibreTranslate token wrapper (localhost 5003, batch split 5+5 parallel)
+After=network.target kb-libretranslate.service
+Wants=kb-libretranslate.service
+[Service]
+Type=simple
+User=kblibre
+Group=kblibre
+WorkingDirectory=/opt/kb-libretranslate
+EnvironmentFile=/etc/kb-libretranslate.env
+ExecStart=/opt/kb-libretranslate/venv/bin/python /opt/kb-libretranslate/wrapper.py
+Restart=always
+RestartSec=5
+CPUQuota=50%
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/kb-libretranslate
+[Install]
+WantedBy=multi-user.target
