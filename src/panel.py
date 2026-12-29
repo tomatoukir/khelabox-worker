@@ -694,13 +694,13 @@ document.getElementById("sup").innerHTML=
 <tr><td>Daily budget</td><td>${u.dailyBudget??esc(u.budgetNote)}</td></tr>
 <tr><td>Usage today</td><td>${u.usageToday??"—"} calls · blocked ${u.blocked??"—"} · overflow ${u.overflowCalls??"—"}</td></tr>
 <tr><td>Calls by reason</td><td>${esc(Object.entries(u.callsByReason??{}).map(([k,n])=>k+": "+n).join(" · ")||"—")}</td></tr></table>`;
-if(!window.__dirty){
+if(!window.__prefilled){
 document.getElementById("apiEnabled").value=u.enabled?"1":"0";
 document.getElementById("apiParam").value=u.credentialParam||"userid";
 document.getElementById("apiHosts").value=u.allowedHosts||"";
 document.getElementById("apiBudget").value=u.dailyBudget??300;
 document.getElementById("apiOverflow").value=u.overflowPerDay??100;}
-if(!window.__dirty){
+if(!window.__prefilled){window.__prefilled=true;
 document.getElementById("mainUrl").value=s.main?.url||"";
 document.getElementById("mainSsh").value=s.main?.sshHost||"";}
 document.getElementById("upd").innerHTML=`Version <b>${esc(s.version)}</b> · API ${u.apiReachable?'<span class="ok">reachable</span>':'<span class="bad">unreachable</span>'}`;
@@ -715,9 +715,9 @@ const r=await fetch(`${BASE}/api/logs?service=${s}&lines=${n}`);const j=await r.
 show("lout",j.available?j.lines.join("\\n"):(j.message||j.error||"unavailable"))}
 async function checkUpdate(){const[c,r]=await api("/api/update/check",{});show("updOut",r)}
 async function saveApi(){const[c,r]=await api("/api/supplier/setup",{enabled:document.getElementById("apiEnabled").value,credential:document.getElementById("apiCred").value,credentialParam:document.getElementById("apiParam").value,allowedHosts:document.getElementById("apiHosts").value,dailyBudget:document.getElementById("apiBudget").value,overflow:document.getElementById("apiOverflow").value});show("apiOut",r);document.getElementById("apiCred").value="";load()}
-async function testApi(){const[c,r]=await api("/api/supplier/test",{});show("apiOut",r)}
+async function testApi(){await saveApi();const[c,r]=await api("/api/supplier/test",{});show("apiOut",r)}
 async function saveMain(){const[c,r]=await api("/api/main/setup",{mainUrl:document.getElementById("mainUrl").value,workerToken:document.getElementById("mainToken").value,mainSsh:document.getElementById("mainSsh").value});show("mainOut",r);document.getElementById("mainToken").value="";load()}
-async function testMain(){const[c,r]=await api("/api/main/test",{mainUrl:document.getElementById("mainUrl").value});show("mainOut",r)}
+async function testMain(){await saveMain();const[c,r]=await api("/api/main/test",{mainUrl:document.getElementById("mainUrl").value});show("mainOut",r)}
 document.addEventListener("input",e=>{if(e.target.matches("input,select,textarea"))window.__dirty=true});
 load();setInterval(load,30000);
 </script>"""
