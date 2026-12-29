@@ -4,11 +4,10 @@
 LibreTranslate itself listens on 127.0.0.1:5004 with no auth (never
 exposed). This wrapper listens on 127.0.0.1:5003, requires the same
 X-Worker-Token as kbtranslate/supplier (WORKER_TOKEN env, mode-600
-EnvironmentFile), and splits each batch into 2 halves run in parallel.
-Libre runs ARGOS_INTRA_THREADS=1 / ARGOS_INTER_THREADS=2, so the two
-halves use exactly 2 cores; a semaphore caps concurrent upstream
-sub-calls at 2 so overlapping customer batches queue instead of
-oversubscribing. Stateless: no cache, no disk writes; main caches.
+EnvironmentFile), and splits each batch into KB_LIBRE_PARALLEL chunks (default: CPU
+count) run in parallel, so a batch of 10 uses every core. A semaphore
+caps concurrent upstream sub-calls at the same count so overlapping
+customer batches queue instead of oversubscribing. Stateless: no cache, no disk writes; main caches.
 """
 import hmac, json, os, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -17,8 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = int(os.environ.get("KB_LIBRE_WRAPPER_PORT", "5003"))
 UPSTREAM = os.environ.get("KB_LIBRE_UPSTREAM", "http://127.0.0.1:5004")
 TOKEN = os.environ.get("WORKER_TOKEN", "")
-_gate = threading.Semaphore(2)  # max 2 upstream sub-calls = 2 cores
-_pool = ThreadPoolExecutor(max_workers=4)
+PARALLEL = max(1, int(os.environ.get("KB_LIBRE_PARALLEL") or os.cpu_count() or 2))
+_gate = threading.Semaphore(PARALLEL)
+_pool = ThreadPoolExecutor(max_workers=PARALLEL * 2)
 
 
 def lt_code(code):
@@ -48,10 +48,11 @@ def upstream_translate(texts, source, target):
 def translate_batch(texts, source, target):
     if len(texts) <= 1:
         return upstream_translate(texts, source, target)
-    mid = (len(texts) + 1) // 2
-    halves = [texts[:mid], texts[mid:]]
-    futs = [_pool.submit(upstream_translate, h, source, target)
-            for h in halves]
+    n = min(PARALLEL, len(texts))
+    k = (len(texts) + n - 1) // n
+    chunks = [texts[i:i + k] for i in range(0, len(texts), k)]
+    futs = [_pool.submit(upstream_translate, c, source, target)
+            for c in chunks]
     out = []
     for f in futs:
         out.extend(f.result())
@@ -78,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
                     langs = [x.get("code") for x in json.loads(r.read())]
                 self.send_json(200, {"ok": True, "engine": "libretranslate",
                                      "stateless": True, "languages": langs,
-                                     "parallelHalves": 2, "cores": 2})
+                                     "parallelChunks": PARALLEL, "cores": PARALLEL})
             except Exception:
                 self.send_json(503, {"ok": False,
                                      "engine": "libretranslate"})

@@ -25,3 +25,10 @@
   Argos 0.39-0.44s vs Libre 1.15s (beam2). Same Argos/Marian models, so
   quality is the same family; Libre sentence-splitting truncates some
   titles (e.g. fishing title ends "...rods. Load", bracelet drops "gift").
+
+- 2026-12-30 4-core optimization: removed 2-core cap. CPUQuota=400%,
+  --threads 4, ARGOS_INTER_THREADS=4 (INTER=1 was slower: zh batch10
+  2.02s), wrapper splits batch10 into 4 chunks (KB_LIBRE_PARALLEL,
+  default CPU count), MemoryMax 3G. Installer scales all of these by
+  nproc. Benchmark batch10 median: zh->en 1.34s -> 0.70s, en->bn
+  1.08s -> 0.60s; 2 concurrent batch10 = 1.12s. Queue timer draining.

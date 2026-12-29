@@ -20,6 +20,11 @@ install -m 644 "$SRC/wrapper.py" /opt/kb-libretranslate/wrapper.py
 install -m 644 "$SRC/benchmark.py" /opt/kb-libretranslate/benchmark.py
 install -m 644 "$SRC/kb-libretranslate.service" /etc/systemd/system/
 install -m 644 "$SRC/kb-libre-wrapper.service" /etc/systemd/system/
+# Scale Libre to every core: waitress threads + Argos inter threads +
+# CPU quota follow nproc; wrapper splits each batch into per-core chunks
+# (KB_LIBRE_PARALLEL defaults to CPU count in wrapper.py).
+CORES=$(nproc)
+sed -i -E "s/ARGOS_INTER_THREADS=[0-9]+/ARGOS_INTER_THREADS=$CORES/; s/--threads [0-9]+/--threads $CORES/; s/CPUQuota=[0-9]+%/CPUQuota=$((CORES*100))%/" /etc/systemd/system/kb-libretranslate.service
 # Wrapper token: copy only WORKER_TOKEN from shop-worker env, never printed.
 umask 077
 grep '^WORKER_TOKEN=' /etc/shop-worker/worker.env > /etc/kb-libretranslate.env

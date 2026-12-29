@@ -1,5 +1,5 @@
 [Unit]
-Description=ShopWorker LibreTranslate token wrapper (localhost 5003, batch split 5+5 parallel)
+Description=ShopWorker LibreTranslate token wrapper (localhost 5003, batch split per-core parallel)
 After=network.target kb-libretranslate.service
 Wants=kb-libretranslate.service
 [Service]
