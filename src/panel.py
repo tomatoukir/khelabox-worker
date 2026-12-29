@@ -521,6 +521,21 @@ DASH = """<header><b>ShopWorker Panel</b><span id="ver" class="mut" style="color
 <section class="card"><h2>External link extractor test</h2>
 <input id="eurl" type="url" placeholder="https://shop.example/product/1">
 <button onclick="testExtract()">Extract photo / title</button><pre id="eout" hidden></pre></section>
+<section class="card wide"><h2>API Documentation</h2>
+<p class="mut">Main server calls worker services with header <code>X-Worker-Token: &lt;worker token&gt;</code>. Get token: main Admin → API Settings → Worker server → Show worker token.</p>
+<table>
+<tr><th>Service</th><th>Endpoint</th><th>Method / Body</th><th>Response</th></tr>
+<tr><td>Translation health</td><td><code>http://127.0.0.1:5002/health</code></td><td>GET</td><td><code>{ok:true}</code></td></tr>
+<tr><td>Translate batch</td><td><code>http://127.0.0.1:5002/translate</code></td><td>POST <code>{q:["玩具"],source:"zh",target:"en"}</code> · pairs zh-en, en-bn, en-zh, bn-en · batch 10 recommended</td><td><code>{translatedText:["Toy"]}</code></td></tr>
+<tr><td>Worker API health</td><td><code>http://127.0.0.1:8788/health</code></td><td>GET</td><td>usage today, calls by reason, blocked, overflow</td></tr>
+<tr><td>External link extract</td><td><code>http://127.0.0.1:8788/extract-product</code></td><td>POST <code>{url:"https://shop.example/product/1"}</code></td><td><code>{ok,image,title,slugTitle}</code> or errorCode blocked/timeout/invalid</td></tr>
+<tr><td>Supplier proxy</td><td><code>http://127.0.0.1:8788/proxy</code></td><td>POST supplier request + reason; credential added server-side, budget/search-priority enforced</td><td>supplier JSON; 403 disabled/host, 429 budget</td></tr>
+<tr><td>Panel health</td><td><code>http://&lt;worker-ip&gt;:8790/health</code></td><td>GET, no login</td><td><code>{ok,service:"panel",version}</code></td></tr>
+</table>
+<p class="mut">Connection: main server opens SSH tunnel to worker ports 5002/8788 (localhost only), panel 8790 direct IP. Errors: 401 wrong/missing token, 403 supplier disabled or host not allowed, 429 budget/rate limit, 502 service down. Worker is stateless — main server caches all results.</p>
+<pre>curl -X POST http://127.0.0.1:5002/translate \
+  -H "X-Worker-Token: &lt;token&gt;" -H "Content-Type: application/json" \
+  -d '{"q":["儿童玩具"],"source":"zh","target":"en"}'</pre></section>
 <section class="card wide"><h2>Logs <span class="mut">(bounded, redacted)</span></h2>
 <div class="row"><select id="lsvc"><option value="translate">Translation</option>
 <option value="api">API / extractor / supplier</option><option value="queue">Queue timer</option>
