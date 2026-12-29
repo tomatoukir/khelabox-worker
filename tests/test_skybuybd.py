@@ -56,11 +56,30 @@ try:
     assert r["offerId"] == "1095681022364" and r["captureMethod"] == "skybuybd-api", r
     print("non-200 offerId OK")
 
-    # No alicdn images -> fall through
-    ep._fetch_once = lambda *a, **k: (200, {}, json.dumps({"result": "<p>none</p>"}).encode())
-    r = ep.extract_product(URL, browser_fallback=False)
-    assert not r["ok"] and r["errorCode"] == "blocked", r
-    print("no-image fallthrough OK")
+    # No alicdn images -> no-photo with offerId (browser skipped)
+    ep._fetch_once = lambda *a, **k: (200, {}, json.dumps({"result": False}).encode())
+    r = ep.extract_product(URL, browser_fallback=True)
+    assert not r["ok"] and r["errorCode"] == "no-photo", r
+    assert r["supplier"] == "1688" and r["code"] == "abb-1095681022364", r
+    print("no-image offerId OK")
+
+    # abc- = Taobao item: empty description -> no-photo, taobao fields
+    assert ep.skybuybd_code("https://skyone.global/product/abc-0135375428339") == ("abc", "680820973884")
+    seen = []
+    def empty_fetch(scheme, host, port, path, deadline, extra_headers=None):
+        seen.append(path)
+        return 200, {}, json.dumps({"result": False}).encode()
+    ep._fetch_once = empty_fetch
+    r = ep.extract_product("https://skyone.global/product/abc-0135375428339",
+                           browser_fallback=True)
+    assert not r["ok"] and r["errorCode"] == "no-photo", r
+    assert r["offerId"] == "680820973884" and r["supplier"] == "taobao", r
+    assert r["code"] == "abc-680820973884", r
+    assert r["offerUrl"] == "https://item.taobao.com/item.htm?id=680820973884", r
+    assert r["captureMethod"] == "skyone-api", r
+    assert seen == ["/v1/customer/description/abc-680820973884",
+                    "/v1/customer/description/abb-680820973884"], seen
+    print("abc taobao no-photo OK")
 
     # Kill switch
     os.environ["ENABLE_SKYBUYBD_API"] = "0"

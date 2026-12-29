@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.0
+- skybuybd/skyone `abc-` codes are Taobao/Tmall item IDs (`abb-` =
+  1688). Description API returns empty for abc- products and no
+  public exact-product API route exists (detail data is SSR-only
+  behind Cloudflare; search/similar/detail endpoints probed
+  2026-12-29). Extractor now preserves the prefix, tries both
+  abc-/abb- description codes with `platform` header, and on empty
+  description returns `no-photo` with exact `offerId`, `supplier`
+  (`taobao`/`1688`), `code`, and correct `offerUrl` instead of
+  falling into the blocked browser capture. Main site can look the
+  Taobao item ID up via its supplier API.
+
 ## 1.8.0
 - **skyone.global extractor**: same operator/backend as skybuybd
   (verified 2026-12-29: same `api.skybuybd.com` base, `abb-0`

@@ -45,6 +45,9 @@ server.
   the photo. `ENABLE_SKYBUYBD_API=0` disables. **skyone.global** (same
   operator/backend) works identically with
   `captureMethod: "skyone-api"`; `ENABLE_SKYONE_API=0` disables it.
+  `abc-` codes are Taobao/Tmall item IDs (no description images
+  available); those return `no-photo` with `supplier: "taobao"`,
+  exact `offerId`/`code`/`offerUrl` for main-site supplier lookup.
 - **Optional supplier API proxy** (separate module, fail-closed) —
   forwards allowlisted supplier API calls with *your own* credential
   appended server-side, explicit reason-per-host rules, daily budget

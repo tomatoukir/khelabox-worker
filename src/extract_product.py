@@ -576,29 +576,38 @@ _SKY_SITES = {
 }
 _SKYBUYBD_HOSTS = tuple(_SKY_SITES)
 _SKYBUYBD_API_HOST = "api.skybuybd.com"
-_SKYBUYBD_PATH = re.compile(r"^/product/(?:abb|abc)-0(\d{7,19})/?$")
+_SKYBUYBD_PATH = re.compile(r"^/product/(abb|abc)-0(\d{7,19})/?$")
 
 
-def skybuybd_offer_id(url):
-    """Decoded 1688 offer ID for a skybuybd product URL, else ''."""
+def skybuybd_code(url):
+    """(prefix, decoded ID) for a skybuybd/skyone product URL.
+
+    abb- = 1688 offer ID; abc- = Taobao/Tmall item ID (their JS maps
+    taobao.com/detail.tmall.com id= to abc-, 1688 offer/ to abb-,
+    verified 2026-12-29). Returns ('', '') when not a product URL."""
     try:
         parts = urllib.parse.urlsplit(str(url or "").strip())
     except Exception:
         return ""
     if parts.scheme.lower() not in ("http", "https"):
-        return ""
+        return "", ""
     if (parts.hostname or "").lower() not in _SKYBUYBD_HOSTS:
-        return ""
+        return "", ""
     m = _SKYBUYBD_PATH.match(parts.path or "")
     if not m:
-        return ""
+        return "", ""
     # Slug is "abb-0" + encoded offer ID; the 0 is always a prefix,
     # whatever the offer ID length (12-digit offers broke when only
     # 14-digit slugs were stripped, verified 2026-12-29).
-    offer = "".join(str((int(d) - 5) % 10) for d in m.group(1))
+    offer = "".join(str((int(d) - 5) % 10) for d in m.group(2))
     if offer.startswith("0") or not (8 <= len(offer) <= 16):
-        return ""
-    return offer
+        return "", ""
+    return m.group(1), offer
+
+
+def skybuybd_offer_id(url):
+    """Decoded supplier ID for a skybuybd/skyone product URL, else ''."""
+    return skybuybd_code(url)[1]
 
 
 def _skybuybd_bcode(code):
@@ -617,36 +626,43 @@ def _skybuybd_extract(url, base, deadline):
         return None
     if os.environ.get("ENABLE_SKYBUYBD_API", "1").strip() == "0":
         return None  # master kill switch covers both sites
-    offer_id = skybuybd_offer_id(url)
+    prefix, offer_id = skybuybd_code(url)
     if not offer_id:
         return None
-    try:
-        code = f"abb-{offer_id}"
-        status, _headers, body = _fetch_once(
-            "https", _SKYBUYBD_API_HOST, 443,
-            f"/v1/customer/description/{code}",
-            min(deadline, time.time() + 10.0),
-            extra_headers={"bcode": _skybuybd_bcode(code),
-                           "Origin": origin})
-        if status != 200:
-            # No description cached for this product, but the offer
-            # ID is still exact: surface it for the main site's 1688
-            # lookup and skip the doomed browser capture.
-            return {**base, "ok": False, "errorCode": "no-photo",
-                    "offerId": offer_id,
-                    "offerUrl": f"https://detail.1688.com/offer/{offer_id}.html",
-                    "captureMethod": method}
-        payload = json.loads(body.decode("utf-8", "replace"))
-        desc = payload.get("result") if isinstance(payload, dict) else ""
-        if not isinstance(desc, str) or not desc:
-            return None
-    except Exception:
-        return None
+    supplier = "taobao" if prefix == "abc" else "1688"
+    offer_url = (f"https://item.taobao.com/item.htm?id={offer_id}"
+                 if prefix == "abc" else
+                 f"https://detail.1688.com/offer/{offer_id}.html")
+    platform = "skyone" if "skyone" in host else "skybuy"
+    # Try the link's own prefix first, then the other: abc- (Taobao)
+    # descriptions are usually empty (result:false, verified
+    # 2026-12-29 for abc-680820973884), abb- sometimes has images.
+    desc = ""
+    for pfx in (prefix, "abb" if prefix == "abc" else "abc"):
+        code = f"{pfx}-{offer_id}"
+        try:
+            status, _headers, body = _fetch_once(
+                "https", _SKYBUYBD_API_HOST, 443,
+                f"/v1/customer/description/{code}",
+                min(deadline, time.time() + 10.0),
+                extra_headers={"bcode": _skybuybd_bcode(code),
+                               "Origin": origin,
+                               "platform": platform})
+            if status != 200:
+                continue
+            payload = json.loads(body.decode("utf-8", "replace"))
+            result = payload.get("result") if isinstance(payload, dict) else ""
+            if isinstance(result, str) and result:
+                desc = result
+                break
+        except Exception:
+            continue
     parser = _PageParser()
-    try:
-        parser.feed(desc)
-    except Exception:
-        return None
+    if desc:
+        try:
+            parser.feed(desc)
+        except Exception:
+            desc = ""
     images = []
     for img in parser.imgs:
         src = (img.get("src") or "").strip()
@@ -656,18 +672,25 @@ def _skybuybd_extract(url, base, deadline):
         if valid:
             images.append(valid)
     if not images:
-        return None
+        # No description images (typical for abc-/Taobao products:
+        # detail data is SSR-only behind Cloudflare, no public API
+        # route found 2026-12-29). Surface the exact supplier ID so
+        # the main site can look it up, and skip the doomed browser.
+        return {**base, "ok": False, "errorCode": "no-photo",
+                "offerId": offer_id, "offerUrl": offer_url,
+                "supplier": supplier, "code": f"{prefix}-{offer_id}",
+                "captureMethod": method}
     # Description images are detail-page art: factory promos first,
     # product photos in the middle, size charts last (verified
     # 2026-12-29: image 0 was a factory banner and image-search
     # matched junk; the middle image was the product). Pick the
     # middle as imageUrl and return all as images so the main site
-    # can retry others. Best path remains offerId -> 1688 API.
+    # can retry others. Best path remains offerId -> supplier API.
     image_url = images[len(images) // 2]
     return {**base, "ok": True, "title": base.get("slugTitle", ""),
             "imageUrl": image_url, "images": images,
-            "offerId": offer_id,
-            "offerUrl": f"https://detail.1688.com/offer/{offer_id}.html",
+            "offerId": offer_id, "offerUrl": offer_url,
+            "supplier": supplier, "code": f"{prefix}-{offer_id}",
             "captureMethod": method}
 
 
