@@ -42,6 +42,15 @@ uploaded/base64 images, so no temporary hosting is needed); use
 `imageUrl` only as fallback. Cache/budget decisions stay on main.
 Capture takes up to ~`BROWSER_TIMEOUT_S` (default 35 s) on top of the
 static attempt, one at a time; set client timeouts accordingly.
+No proxy is required: Patchright capture is headed under Xvfb with a
+warm persistent profile, real Chrome when installed
+(`install.sh --with-chrome`), automation-flag suppression, passive
+human-like scroll/mouse (`BROWSER_HUMANIZE`), and a bounded wait +
+one reload retry for Cloudflare-style interstitials (never clicked/
+solved; still `blocked` unscreenshotted if they never clear). It
+does not spoof fingerprints, and datacenter-IP reputation can still
+get challenged. `GET :8788/health` reports `browserFallback`,
+`browserEngine`, and `browserHeadless` (false = headed, preferred).
 
 ## Supplier proxy (:8788, optional)
 `POST /supplier` body:

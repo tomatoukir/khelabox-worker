@@ -9,6 +9,8 @@ services:
         # WITH_BROWSER=1 docker compose up --build
         # WITH_CLOAK=1 additionally installs the CloakBrowser engine.
         WITH_BROWSER: "${WITH_BROWSER:-0}"
+        # WITH_CHROME=1: real Google Chrome channel (amd64, no proxy).
+        WITH_CHROME: "${WITH_CHROME:-0}"
         WITH_CLOAK: "${WITH_CLOAK:-0}"
     restart: unless-stopped
     env_file: .env

@@ -120,31 +120,46 @@ sudo PANEL_EMAIL=you@example.com bash install.sh --non-interactive
 
 Options: `--dry-run` (print plan), `--no-firewall`, `--skip-models`,
 `--non-interactive`, `--panel-email=`, `--panel-password=`,
-`--with-browser` (optional capture fallback, below;
-`--with-cloak` is a deprecated alias that also installs CloakBrowser).
+`--with-browser` (optional capture fallback, below), `--with-chrome`
+(same + real Google Chrome, amd64; `--with-cloak` is a deprecated
+alias that also installs CloakBrowser).
 
 ### Optional: browser capture for non-1688 links (Patchright, free)
 
 ```bash
-# No license key, no signup. Installs Chromium deps/fonts/Xvfb +
-# Patchright into the venv and downloads the bundled Chromium:
-sudo bash install.sh --with-browser
+# No license key, no signup, no proxy. Installs Chromium
+# deps/fonts/Xvfb + Patchright into the venv, downloads the bundled
+# Chromium, and installs real Google Chrome (amd64) as the capture
+# channel -- Patchright's best-practice configuration:
+sudo bash install.sh --with-chrome
+# (or --with-browser for bundled Chromium only)
 ```
 
-Without `--with-browser` capture stays off and everything else works
-stdlib-only as before. Notes: Patchright patches Playwright driver/CDP
-automation leaks but does **not** spoof fingerprints — we inject no
-custom user-agent/headers/fingerprint JS. Best results: headed mode
-(the installer wraps the API service in `xvfb-run`, so headed is the
-default on the VPS; `BROWSER_HEADLESS=1` forces headless), the
-persistent profile at `/opt/shop-worker/browser-profile`
-(replaceable, no login expected), and optionally real Google Chrome
-via `PATCHRIGHT_CHANNEL=chrome` if you install Chrome yourself.
-Bundled Chromium lives in `/opt/shop-worker/browsers`; CJK/Noto fonts
-are installed so product pages render correctly; one capture at a
-time. A datacenter IP can still be blocked — `BROWSER_PROXY`
-(residential) is the next lever. Docker:
-`WITH_BROWSER=1 docker compose up -d --build`.
+Without `--with-browser`/`--with-chrome` capture stays off and
+everything else works stdlib-only as before. Notes: Patchright
+patches Playwright driver/CDP automation leaks but does **not**
+spoof fingerprints — we inject no custom user-agent/headers/
+fingerprint JS, only public Chromium/Playwright configuration:
+automation-flag suppression (`--enable-automation`,
+`--enable-unsafe-swiftshader`), headed mode (the installer wraps
+the API service in `xvfb-run`, so headed is the default on the VPS;
+`BROWSER_HEADLESS=1` forces headless; `/health` reports
+`browserHeadless`), the warm persistent profile at
+`/opt/shop-worker/browser-profile` (replaceable, no login expected;
+clearance cookies persist across captures), passive human-like
+scroll/mouse movement (`BROWSER_HUMANIZE=0` disables; never clicks,
+never touches captchas), a bounded wait + one reload retry for
+Cloudflare-style interstitials (still `blocked`, unscreenshotted, if
+they never clear), and CJK/Noto/Liberation fonts so pages render
+coherently. Locale/timezone are opt-in env (`BROWSER_LOCALE` /
+`BROWSER_TIMEZONE`, applied via `--lang` + `TZ`, no CDP emulation) —
+leave them unset unless they match the egress IP's apparent
+location, or the mismatch itself is a tell. No proxy is required
+or configured (`BROWSER_PROXY` exists as an optional env only).
+Honest limit: IP reputation dominates — a datacenter IP can still
+be challenged regardless of browser configuration. Bundled Chromium
+lives in `/opt/shop-worker/browsers`; one capture at a time. Docker:
+`WITH_CHROME=1 docker compose up -d --build` (or `WITH_BROWSER=1`).
 
 Optional CloakBrowser engine instead: get a free key yourself from
 cloakbrowser.dev, put `CLOAKBROWSER_LICENSE_KEY=<your key>` and
@@ -201,8 +216,10 @@ Branding/hosts/credentials are never hardcoded.
 | `ENABLE_BROWSER_FALLBACK` | *(unset = auto)* | Auto-on when selected engine usable; `0` off, `1` explicit on. Legacy `ENABLE_CLOAK_FALLBACK` honored as alias |
 | `BROWSER_HEADLESS` | *(unset = auto)* | Unset: headed when `DISPLAY` exists (installer xvfb-run), else headless; `1` forces headless, `0` forces headed |
 | `BROWSER_TIMEOUT_S` | `35` | Capture deadline, clamped 5–90 (legacy `CLOAK_TIMEOUT_S` alias) |
-| `BROWSER_PROXY` | *(empty)* | Optional capture proxy (secret; never logged; legacy `CLOAK_PROXY` alias) |
-| `PATCHRIGHT_CHANNEL` | *(empty)* | Empty = bundled Chromium; `chrome` = real Google Chrome if installed |
+| `BROWSER_PROXY` | *(empty)* | Optional env only; no proxy required/configured. Secret, never logged, creds out of argv (legacy `CLOAK_PROXY` alias) |
+| `BROWSER_LOCALE` / `BROWSER_TIMEZONE` | *(unset = honest local)* | Opt-in coherence via `--lang` + `TZ` env (no CDP emulation); only set values matching the egress IP's apparent location |
+| `BROWSER_HUMANIZE` | `1` | Passive human-like scroll/mouse before screenshot (never clicks/captcha); `0` disables |
+| `PATCHRIGHT_CHANNEL` | *(empty)* | Empty = bundled Chromium; `chrome` = real Google Chrome (`install.sh --with-chrome`) |
 | `PATCHRIGHT_PROFILE_DIR` | `/opt/shop-worker/browser-profile` | Persistent browser profile, replaceable |
 | `PLAYWRIGHT_BROWSERS_PATH` | `/opt/shop-worker/browsers` | Downloaded Chromium binaries |
 | `CLOAKBROWSER_LICENSE_KEY` | *(empty = cloak off)* | Only for `BROWSER_ENGINE=cloak`; never logged/returned |
@@ -268,9 +285,10 @@ python3 tests/test_browser_capture.py  # fake patchright/cloak: fallback, SSRF g
   (`--with-browser`, Patchright free/no key) for non-1688 links.
   Still blocked with capture on usually means a captcha/login wall
   (reported, not solved), a missing package/browser binary (re-run
-  `install.sh --with-browser`), or a datacenter-IP block that needs
-  `BROWSER_PROXY` (residential), headed mode under Xvfb (default via
-  the installer), or real Chrome (`PATCHRIGHT_CHANNEL=chrome`).
+  `install.sh --with-chrome`), headless mode (check `browserHeadless`
+  in `/health`; headed under Xvfb is the installer default), or a
+  datacenter-IP reputation block — IP reputation dominates and no
+  browser configuration fully fixes it.
 - **Slow first translate** — models warm at boot; check RAM ≥ 4 GB.
 - **Worker VPS gone** — provision a new one, run the one command,
   copy the same token, repoint the tunnel. Nothing else to restore.

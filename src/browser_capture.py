@@ -14,7 +14,12 @@ Engines (BROWSER_ENGINE):
     headers, or fingerprint JS (Patchright best practice). Best results:
     headed under Xvfb (the installer wraps the API service), a
     persistent profile (PATCHRIGHT_PROFILE_DIR, replaceable, no login
-    expected), and optionally real Chrome via PATCHRIGHT_CHANNEL=chrome.
+    expected), and optionally real Chrome via PATCHRIGHT_CHANNEL=chrome
+    (install.sh --with-chrome). Launch coherence uses only public
+    Chromium/Playwright configuration: automation-flag suppression,
+    --lang + TZ env for locale/timezone (no CDP emulation), WebRTC
+    UDP leak prevention when a proxy is set, and passive human-like
+    scroll/mouse movement (BROWSER_HUMANIZE, never clicks/captcha).
   - ``cloak``: optional CloakBrowser stealth Chromium. Only attempted
     when the package is installed AND CLOAKBROWSER_LICENSE_KEY is set;
     without a key we never launch, so the library can never prompt for
@@ -36,6 +41,7 @@ import base64
 import importlib
 import importlib.util
 import os
+import random
 import re
 import sys
 import threading
@@ -116,6 +122,11 @@ def _headless():
         if raw in ("0", "false", "no", "off"):
             return False
     return not os.environ.get("DISPLAY")
+
+
+def browser_headless():
+    """Effective headless mode for /health reporting."""
+    return _headless()
 
 
 def _timeout_s():
@@ -380,19 +391,45 @@ def _screenshot(page, img_index, deadline, prefix="patchright"):
     return None, ""
 
 
-def _context_kwargs(headless):
+_LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+_TIMEZONE_RE = re.compile(r"^[A-Za-z_+-]+(/[A-Za-z_+-]+)*$")
+
+
+def _browser_locale():
+    locale = _env_first("BROWSER_LOCALE")
+    return locale if _LOCALE_RE.match(locale or "") else ""
+
+
+def _browser_timezone():
+    timezone = _env_first("BROWSER_TIMEZONE")
+    return timezone if _TIMEZONE_RE.match(timezone or "") else ""
+
+
+def _context_kwargs(headless, engine="patchright"):
     kwargs = {}
     if headless:
         kwargs["viewport"] = _VIEWPORT
     else:
         kwargs["no_viewport"] = True  # headed: real window size
-    locale = _env_first("BROWSER_LOCALE")
-    if locale:
-        kwargs["locale"] = locale
-    timezone = _env_first("BROWSER_TIMEZONE")
-    if timezone:
-        kwargs["timezone_id"] = timezone
+    if engine != "patchright":
+        # Cloak wrapper path keeps context locale/timezone; the
+        # Patchright path deliberately avoids CDP emulation for these
+        # (see _open_patchright_page: --lang arg + TZ process env,
+        # which Chromium/ICU read natively at startup).
+        locale = _browser_locale()
+        if locale:
+            kwargs["locale"] = locale
+        timezone = _browser_timezone()
+        if timezone:
+            kwargs["timezone_id"] = timezone
     return kwargs
+
+
+def _humanize_enabled(engine):
+    if engine == "cloak":
+        return _env_flag("CLOAK_HUMANIZE",
+                         _env_flag("BROWSER_HUMANIZE", True))
+    return _env_flag("BROWSER_HUMANIZE", True)
 
 
 def _open_patchright_page():
@@ -410,15 +447,38 @@ def _open_patchright_page():
     except Exception:
         raise _CaptureUnavailable("profile dir not writable")
     kwargs = {"headless": headless, **_context_kwargs(headless)}
+    # Public Playwright launch option: drop automation/software-GL
+    # default flags that are well-known bot tells. Patchright already
+    # removes --enable-automation; listing it is harmless if absent.
+    kwargs["ignore_default_args"] = ["--enable-automation",
+                                     "--enable-unsafe-swiftshader"]
+    args = []
+    locale = _browser_locale()
+    if locale:
+        # Native Chromium locale (UI language + Accept-Language +
+        # navigator.language) instead of CDP locale emulation.
+        args.append(f"--lang={locale}")
     channel = _env_first("PATCHRIGHT_CHANNEL")
     if channel:
         kwargs["channel"] = channel  # e.g. "chrome" = real Chrome
     proxy = _proxy_url()
     if proxy:
-        kwargs["proxy"] = _proxy_dict(proxy)  # never logged
+        kwargs["proxy"] = _proxy_dict(proxy)  # creds out of argv, never logged
+        # Standard Chromium flag: keep WebRTC UDP inside the proxy so
+        # ICE candidates cannot leak the VPS address around it.
+        args.append("--force-webrtc-ip-handling-policy="
+                    "disable_non_proxied_udp")
     if _env_flag("BROWSER_NO_SANDBOX", False):
         # Opt-in only (e.g. root in Docker); sandbox-off is a bot tell.
-        kwargs["args"] = ["--no-sandbox"]
+        args.append("--no-sandbox")
+    if args:
+        kwargs["args"] = args
+    timezone = _browser_timezone()
+    if timezone:
+        # ICU/Chromium read TZ at process start: coherent timezone
+        # without CDP timezone emulation. Preserve the service env
+        # (HOME/DISPLAY/paths) and override only TZ.
+        kwargs["env"] = {**os.environ, "TZ": timezone}
     # No custom user-agent/headers/fingerprint JS: Patchright best
     # practice is to leave the real browser identity untouched.
     pw = None
@@ -452,8 +512,7 @@ def _open_cloak_page(license_key):
         raise _CaptureUnavailable("cloakbrowser package missing")
     headless = _headless()
     kwargs = {"headless": headless,
-              "humanize": _env_flag("CLOAK_HUMANIZE",
-                                    _env_flag("BROWSER_HUMANIZE", True)),
+              "humanize": _humanize_enabled("cloak"),
               "license_key": license_key}
     proxy = _proxy_url()
     if proxy:
@@ -463,7 +522,7 @@ def _open_cloak_page(license_key):
     browser = cloak.launch(**kwargs)
     context = None
     if hasattr(browser, "new_context"):
-        context = browser.new_context(**_context_kwargs(headless))
+        context = browser.new_context(**_context_kwargs(headless, "cloak"))
         page = context.new_page()
     else:
         page = browser.new_page(viewport=_VIEWPORT)
@@ -486,13 +545,54 @@ def _wait_for_challenge(page, deadline):
     """Cloudflare-style interstitials often clear on their own in a
     real headed browser after a few seconds. Poll (bounded, leaving
     time to collect/screenshot) instead of screenshotting the
-    challenge page. Never clicks/solves anything."""
+    challenge page. Never clicks/solves anything. Returns True if
+    the interstitial is still pending."""
     end = min(deadline - 6, time.time() + 20)
-    while time.time() < end and _challenge_pending(page):
+    for _ in range(20):
+        if not _challenge_pending(page) or time.time() >= end:
+            break
         try:
             page.wait_for_timeout(1000)
         except Exception:
             break
+    return _challenge_pending(page)
+
+
+def _human_passive(page, deadline):
+    """Our own passive human-like behavior before collect/screenshot:
+    a curved mouse path and gradual wheel-scroll bursts with small
+    randomized delays. Never clicks, types, or touches any captcha/
+    challenge element. Bounded by the deadline; failures ignored."""
+    rng = random.Random()
+    try:
+        if time.time() + 4 >= deadline:
+            return
+        # Quadratic Bezier mouse path across the viewport.
+        x0, y0 = rng.uniform(120, 320), rng.uniform(120, 260)
+        cx, cy = rng.uniform(420, 620), rng.uniform(140, 320)
+        x1, y1 = rng.uniform(640, 920), rng.uniform(380, 560)
+        steps = 14
+        for i in range(1, steps + 1):
+            if time.time() + 3 >= deadline:
+                return
+            t = i / steps
+            # Ease in/out so speed varies like a hand, not a robot.
+            e = t * t * (3 - 2 * t)
+            x = (1 - e) ** 2 * x0 + 2 * (1 - e) * e * cx + e ** 2 * x1
+            y = (1 - e) ** 2 * y0 + 2 * (1 - e) * e * cy + e ** 2 * y1
+            page.mouse.move(x, y)
+            page.wait_for_timeout(rng.randint(25, 80))
+        # Gradual scroll down in wheel bursts, then settle partway
+        # back up so lazy-loaded product images trigger.
+        for _ in range(rng.randint(4, 6)):
+            if time.time() + 3 >= deadline:
+                return
+            page.mouse.wheel(0, rng.randint(240, 520))
+            page.wait_for_timeout(rng.randint(140, 380))
+        page.mouse.wheel(0, -rng.randint(200, 420))
+        page.wait_for_timeout(rng.randint(250, 550))
+    except Exception:
+        pass
 
 
 def _clean_final_url(url):
@@ -565,7 +665,17 @@ def capture_product(url, slug=""):
         except Exception:
             pass
         page.goto(url, wait_until="domcontentloaded", timeout=remaining_ms)
-        _wait_for_challenge(page, deadline)
+        if _wait_for_challenge(page, deadline) \
+                and time.time() + 10 < deadline:
+            # One reload: a clearance cookie set during the first
+            # interstitial sometimes passes on the second load.
+            try:
+                page.reload(
+                    wait_until="domcontentloaded",
+                    timeout=max(1000, int((deadline - time.time()) * 1000)))
+                _wait_for_challenge(page, deadline)
+            except Exception:
+                pass
         final_url = _clean_final_url(page.url or url)
         final_host = (urllib.parse.urlsplit(final_url).hostname or "").lower()
         if is_1688_host(final_host):
@@ -576,11 +686,14 @@ def capture_product(url, slug=""):
                 timeout=max(500, min(8000, int((deadline - time.time()) * 1000))))
         except Exception:
             pass  # long-polling shops never go idle; DOM is enough
-        try:
-            page.evaluate(_SCROLL_JS)
-            page.wait_for_timeout(600)
-        except Exception:
-            pass
+        if engine == "patchright" and _humanize_enabled(engine):
+            _human_passive(page, deadline)
+        else:
+            try:
+                page.evaluate(_SCROLL_JS)
+                page.wait_for_timeout(600)
+            except Exception:
+                pass
         data = page.evaluate(_COLLECT_JS) or {}
         if _looks_blocked(data, final_url):
             return {**base, "errorCode": "blocked", "finalUrl": final_url,

@@ -704,16 +704,18 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             try:
-                from browser_capture import (browser_enabled,
-                                             browser_engine, cloak_enabled)
+                from browser_capture import (browser_enabled, browser_engine,
+                                             browser_headless, cloak_enabled)
                 browser = browser_enabled()
                 engine = browser_engine()
                 cloak = cloak_enabled()
+                headless = browser_headless()
             except Exception:
-                browser, engine, cloak = False, "", False
+                browser, engine, cloak, headless = False, "", False, True
             self._send(200, {"ok": True, "engine": "extract-product",
                              "stateless": True, "browserFallback": browser,
                              "browserEngine": engine,
+                             "browserHeadless": headless,
                              "cloakFallback": cloak})
         else:
             self._send(404, {"error": "not found"})

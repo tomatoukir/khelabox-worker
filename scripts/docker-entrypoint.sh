@@ -18,6 +18,10 @@ done
 export ARGOS_PACKAGES=/opt/shop-worker/packages
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/opt/shop-worker/browsers}"
 export PATCHRIGHT_PROFILE_DIR="${PATCHRIGHT_PROFILE_DIR:-/opt/shop-worker/browser-profile}"
+# WITH_CHROME image: prefer real Chrome unless operator chose a channel.
+if [ -z "${PATCHRIGHT_CHANNEL:-}" ] && command -v google-chrome >/dev/null 2>&1; then
+  export PATCHRIGHT_CHANNEL=chrome
+fi
 python3 src/translate.py &
 python3 src/panel.py &
 # Headed capture under Xvfb is Patchright best practice; wrap the API

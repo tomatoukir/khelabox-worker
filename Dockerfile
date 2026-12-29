@@ -1,16 +1,20 @@
 FROM python:3.12-slim
 # Optional browser capture fallback: --build-arg WITH_BROWSER=1
 # installs Patchright (free, Apache-2.0, NO license key) + Chromium.
+# WITH_CHROME=1 implies WITH_BROWSER and adds real Google Chrome
+# (amd64 only; entrypoint selects PATCHRIGHT_CHANNEL=chrome when the
+# binary is present). No proxy required or configured.
 # WITH_CLOAK=1 (legacy) additionally installs the optional
 # CloakBrowser engine; its license key is runtime env only
 # (CLOAKBROWSER_LICENSE_KEY), never baked in. Default off: the
 # worker runs stdlib-only without either.
 ARG WITH_BROWSER=0
+ARG WITH_CHROME=0
 ARG WITH_CLOAK=0
 RUN apt-get update -qq && apt-get install -y -qq curl unzip \
- && if [ "$WITH_BROWSER" = "1" ] || [ "$WITH_CLOAK" = "1" ]; then \
+ && if [ "$WITH_BROWSER" = "1" ] || [ "$WITH_CHROME" = "1" ] || [ "$WITH_CLOAK" = "1" ]; then \
       pkgs=""; \
-      for spec in fonts-noto fonts-noto-cjk fonts-liberation xvfb \
+      for spec in gnupg fonts-noto fonts-noto-cjk fonts-liberation xvfb \
         libnss3 libnspr4 libdbus-1-3 'libatk1.0-0|libatk1.0-0t64' \
         'libatk-bridge2.0-0|libatk-bridge2.0-0t64' 'libcups2|libcups2t64' \
         libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
@@ -26,6 +30,14 @@ RUN apt-get update -qq && apt-get install -y -qq curl unzip \
       done; \
       apt-get install -y -qq --no-install-recommends $pkgs; \
     fi \
+ && if [ "$WITH_CHROME" = "1" ]; then \
+      if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
+        install -d -m 755 /etc/apt/keyrings \
+        && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor --yes -o /etc/apt/keyrings/google-chrome.gpg \
+        && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list \
+        && apt-get update -qq && apt-get install -y -qq google-chrome-stable; \
+      else echo "WARNING: Google Chrome is amd64-only; skipping WITH_CHROME" >&2; fi; \
+    fi \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/shop-worker
 COPY requirements.txt requirements-browser.txt requirements-cloak.txt ./
@@ -34,7 +46,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/shop-worker/browsers \
     CLOAKBROWSER_CACHE_DIR=/opt/shop-worker/cloak-cache \
     HOME=/opt/shop-worker/browser-cache
 RUN pip install -q -r requirements.txt \
- && if [ "$WITH_BROWSER" = "1" ] || [ "$WITH_CLOAK" = "1" ]; then \
+ && if [ "$WITH_BROWSER" = "1" ] || [ "$WITH_CHROME" = "1" ] || [ "$WITH_CLOAK" = "1" ]; then \
       pip install -q -r requirements-browser.txt \
       && mkdir -p /opt/shop-worker/browsers \
       && patchright install chromium; \

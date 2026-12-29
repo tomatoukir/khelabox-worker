@@ -26,7 +26,16 @@
   SSRF-rejected URLs never reach the browser. Default engine
   Patchright is free/open-source (Apache-2.0, no key) and patches
   driver/CDP automation leaks without spoofing fingerprints — no
-  custom user-agent/headers/fingerprint JS is injected. The optional
+  custom user-agent/headers/fingerprint JS is injected — only
+  public Chromium/Playwright configuration (automation-flag
+  suppression, `--lang`/`TZ` locale-timezone coherence when the
+  operator opts in, passive human-like scroll/mouse that never
+  clicks or touches captchas, one reload retry on interstitials).
+  No proxy is required or configured; `BROWSER_PROXY` is an
+  optional env only, its credentials stay out of browser argv, and
+  WebRTC UDP is kept inside the proxy when one is set. Real Chrome
+  (`--with-chrome`) comes from Google's signed apt repo (amd64).
+  The optional
   CloakBrowser engine (`BROWSER_ENGINE=cloak`) additionally requires
   `CLOAKBROWSER_LICENSE_KEY` in worker.env. This is the one
   deliberate policy change: pages that bot-wall the static fetcher

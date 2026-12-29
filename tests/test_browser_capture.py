@@ -24,7 +24,8 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 # Isolate from any real browser/cloak config in the developer's shell.
 for k in ("BROWSER_ENGINE", "ENABLE_BROWSER_FALLBACK", "BROWSER_HEADLESS",
           "BROWSER_TIMEOUT_S", "BROWSER_PROXY", "BROWSER_LOCALE",
-          "BROWSER_TIMEZONE", "BROWSER_NO_SANDBOX", "PATCHRIGHT_CHANNEL",
+          "BROWSER_TIMEZONE", "BROWSER_NO_SANDBOX", "BROWSER_HUMANIZE",
+          "PATCHRIGHT_CHANNEL",
           "ENABLE_CLOAK_FALLBACK", "CLOAK_PROXY", "CLOAK_HEADLESS",
           "CLOAK_HUMANIZE", "CLOAK_TIMEOUT_S", "CLOAK_GEOIP",
           "CLOAKBROWSER_LICENSE_KEY", "DISPLAY"):
@@ -40,6 +41,9 @@ PATCHRIGHT_LAUNCHES = []
 CLOAK_LAUNCHES = []
 PAGE_DATA = {}
 PATCHRIGHT_ERROR = [None]  # exception to raise on launch, if set
+PAGE_TITLE = [""]  # override for page.title(); "" = PAGE_DATA title
+RELOAD_COUNT = [0]
+RELOAD_CLEARS = [False]  # reload() clears the fake CF interstitial
 
 
 class FakeElement:
@@ -66,10 +70,31 @@ class FakeRoute:
         self.action = "abort"
 
 
+class FakeMouse:
+    def __init__(self):
+        self.events = []
+
+    def move(self, x, y, steps=None):
+        self.events.append(("move", round(x), round(y)))
+
+    def wheel(self, dx, dy):
+        self.events.append(("wheel", dx, dy))
+
+
 class FakePage:
     def __init__(self):
         self.url = "about:blank"
         self.guard = None
+        self.mouse = FakeMouse()
+
+    def title(self):
+        return PAGE_TITLE[0] or PAGE_DATA.get("title", "")
+
+    def reload(self, wait_until=None, timeout=None):
+        RELOAD_COUNT[0] += 1
+        if RELOAD_CLEARS[0]:
+            PAGE_TITLE[0] = ""
+            globals()["PAGE_DATA"] = PRODUCT_DATA
 
     def route(self, pattern, handler):
         self.guard = handler
@@ -213,6 +238,9 @@ def reset(static):
     PATCHRIGHT_LAUNCHES.clear()
     CLOAK_LAUNCHES.clear()
     PATCHRIGHT_ERROR[0] = None
+    PAGE_TITLE[0] = ""
+    RELOAD_COUNT[0] = 0
+    RELOAD_CLEARS[0] = False
     ep._rate_hits.clear()
     ep._fetch_page = static
 
@@ -237,8 +265,17 @@ assert kwargs["headless"] is True  # no DISPLAY in test env
 assert kwargs["viewport"] == {"width": 1366, "height": 900}
 # No fingerprint/UA injection, no channel/proxy by default.
 for banned in ("user_agent", "extra_http_headers", "channel", "proxy",
-               "license_key", "humanize"):
+               "license_key", "humanize", "locale", "timezone_id", "env"):
     assert banned not in kwargs, kwargs
+# Launch coherence: automation/software-GL default flags suppressed,
+# no extra args (no proxy -> no WebRTC policy arg), humanize on.
+assert kwargs["ignore_default_args"] == ["--enable-automation",
+                                         "--enable-unsafe-swiftshader"], kwargs
+assert "args" not in kwargs, kwargs
+_mouse = LAST_CONTEXT["ctx"].page.mouse.events
+assert any(e[0] == "move" for e in _mouse), _mouse
+assert any(e[0] == "wheel" for e in _mouse), _mouse
+assert RELOAD_COUNT[0] == 0
 print("patchright default, no key, screenshot base64 OK")
 
 # 2) 1688 host excluded even when static is blocked / forced.
@@ -320,8 +357,23 @@ r = ep.extract_product("https://shop.example/product/car-1",
 assert r["ok"] is False and r["errorCode"] == "blocked", r
 assert r["captureMethod"] == "patchright-blocked", r
 assert "imageBase64" not in r, r
+assert RELOAD_COUNT[0] == 1, RELOAD_COUNT  # one reload retry, then blocked
 PAGE_DATA = PRODUCT_DATA
 print("cloudflare interstitial blocked OK")
+
+# 5c) Interstitial clears after the single reload -> product captured.
+PAGE_DATA = {**PRODUCT_DATA, "title": "Just a moment...",
+             "bodyText": "Enable JavaScript and cookies to continue",
+             "captcha": False, "imgs": []}
+reset(static_blocked)
+PAGE_TITLE[0] = "Just a moment..."
+RELOAD_CLEARS[0] = True
+r = ep.extract_product("https://shop.example/product/car-1",
+                       browser_fallback=True)
+assert r["ok"] is True and r.get("imageBase64"), r
+assert RELOAD_COUNT[0] == 1, RELOAD_COUNT
+PAGE_DATA = PRODUCT_DATA
+print("cloudflare reload-clears OK")
 
 # 6) Legacy ENABLE_CLOAK_FALLBACK=0 disables; new name wins over legacy.
 reset(static_blocked)
@@ -392,6 +444,10 @@ assert _kwargs["channel"] == "chrome", _kwargs
 assert _kwargs["proxy"] == {"server": "http://proxy.example:8080",
                             "username": "user", "password": "p@ss"}, _kwargs
 assert "p@ss" not in str(r) and "proxy.example" not in str(r)
+assert "--force-webrtc-ip-handling-policy=disable_non_proxied_udp" \
+    in _kwargs.get("args", []), _kwargs
+assert all("p@ss" not in a and "proxy.example" not in a
+           for a in _kwargs.get("args", [])), _kwargs
 os.environ.pop("BROWSER_PROXY", None)
 os.environ.pop("PATCHRIGHT_CHANNEL", None)
 print("proxy dict + channel OK")
@@ -409,5 +465,34 @@ code, obj = ep.handle_extract_request(
      "browserFallback": "yes-please"})  # non-bool ignored -> auto
 assert code == 200 and obj["ok"] and "imageBase64" not in obj, obj
 print("handle_extract_request browserFallback OK")
+
+# 11) Locale/timezone coherence via --lang + TZ env (no CDP emulation,
+# no proxy needed); humanize can be disabled; headless reporting.
+os.environ["BROWSER_LOCALE"] = "en-BD"
+os.environ["BROWSER_TIMEZONE"] = "Asia/Dhaka"
+reset(static_blocked)
+r = ep.extract_product("https://shop.example/product/remote-control-car-123")
+assert r["ok"] is True, r
+_kwargs = PATCHRIGHT_LAUNCHES[0][1]
+assert "--lang=en-BD" in _kwargs.get("args", []), _kwargs
+assert "locale" not in _kwargs and "timezone_id" not in _kwargs, _kwargs
+assert _kwargs["env"]["TZ"] == "Asia/Dhaka", _kwargs["env"].get("TZ")
+assert _kwargs["env"].get("PATH") == os.environ.get("PATH")  # env preserved
+os.environ.pop("BROWSER_LOCALE", None)
+os.environ.pop("BROWSER_TIMEZONE", None)
+os.environ["BROWSER_HUMANIZE"] = "0"
+reset(static_blocked)
+r = ep.extract_product("https://shop.example/product/remote-control-car-123")
+assert r["ok"] is True, r
+assert LAST_CONTEXT["ctx"].page.mouse.events == []
+os.environ.pop("BROWSER_HUMANIZE", None)
+assert bc.browser_headless() is True  # no DISPLAY in test env
+os.environ["DISPLAY"] = ":99"
+assert bc.browser_headless() is False  # headed under Xvfb
+os.environ["BROWSER_HEADLESS"] = "1"
+assert bc.browser_headless() is True
+os.environ.pop("DISPLAY", None)
+os.environ.pop("BROWSER_HEADLESS", None)
+print("locale/timezone/humanize/headless OK")
 
 print("BROWSER_CAPTURE_TEST_OK")

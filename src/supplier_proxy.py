@@ -90,11 +90,13 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 u = load_usage()
             try:
-                from browser_capture import browser_enabled, browser_engine
+                from browser_capture import (browser_enabled, browser_engine,
+                                             browser_headless)
                 browser, engine = browser_enabled(), browser_engine()
+                headless = browser_headless()
             except Exception:
-                browser, engine = False, ""
-            self.reply(200, {"ok": True, "stateless": True, "today": u["total"], "cacheHits": u["cacheHits"], "calls": u.get("calls") or {}, "overflowCalls": int(u.get("overflowCalls") or 0), "blocked": u.get("blocked", 0), "browserFallback": browser, "browserEngine": engine})
+                browser, engine, headless = False, "", True
+            self.reply(200, {"ok": True, "stateless": True, "today": u["total"], "cacheHits": u["cacheHits"], "calls": u.get("calls") or {}, "overflowCalls": int(u.get("overflowCalls") or 0), "blocked": u.get("blocked", 0), "browserFallback": browser, "browserEngine": engine, "browserHeadless": headless})
             return
         self.reply(404, {"error": "not found", "called": False})
 

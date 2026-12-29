@@ -4,11 +4,14 @@
 # replaceable programs + public translation models; stores no shop data.
 #   sudo bash install.sh [--dry-run] [--no-firewall] [--skip-models]
 #                        [--panel-email=you@example.com] [--panel-password=...]
-#                        [--non-interactive] [--with-browser]
+#                        [--non-interactive] [--with-browser|--with-chrome]
 # --with-browser (opt-in): Chromium system deps/fonts/Xvfb + Patchright
 # (free, Apache-2.0, NO license key) in the venv for the non-1688
 # capture fallback; downloads the bundled Chromium as shopworker into
-# /opt/shop-worker/browsers. --with-cloak is a deprecated alias that
+# /opt/shop-worker/browsers. No proxy needed or configured.
+# --with-chrome implies --with-browser and additionally installs real
+# Google Chrome (amd64, Google apt repo) + PATCHRIGHT_CHANNEL=chrome.
+# --with-cloak is a deprecated alias that
 # also installs the optional CloakBrowser engine; it never prompts
 # for or signs up for a license key: put CLOAKBROWSER_LICENSE_KEY in
 # /etc/shop-worker/worker.env (or pass via sudo -E) and re-run; the
@@ -17,12 +20,13 @@
 # password (hidden, twice). Blank password = strong one generated.
 # Automation: PANEL_EMAIL / PANEL_PASSWORD env or flags above.
 set -euo pipefail
-DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0; BROWSER=0; CLOAK=0
+DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0; BROWSER=0; CLOAK=0; CHROME=0
 FLAG_EMAIL=""; FLAG_PASSWORD=""
 for a in "$@"; do case "$a" in
   --dry-run) DRY=1;; --no-firewall) FIREWALL=0;; --skip-models) MODELS=0;;
   --non-interactive) NONINTERACTIVE=1;;
   --with-browser) BROWSER=1;;
+  --with-chrome) BROWSER=1; CHROME=1;;
   --with-cloak) BROWSER=1; CLOAK=1;;  # deprecated alias: both engines
   --prompt-panel-login) FORCE_PROMPT=1;;
   --setup-panel-login-only) LOGIN_ONLY=1;;
@@ -146,7 +150,7 @@ if [ "$BROWSER" = 1 ]; then
   # aborting the whole install. NOTE: no grep -q here -- under
   # pipefail, grep -q closing the pipe early SIGPIPEs apt-cache and
   # the check spuriously fails, silently skipping real packages.
-  BROWSER_PKG_SPECS="fonts-noto fonts-noto-cjk fonts-liberation xvfb libnss3 libnspr4 libdbus-1-3 libatk1.0-0|libatk1.0-0t64 libatk-bridge2.0-0|libatk-bridge2.0-0t64 libcups2|libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2|libasound2t64 libatspi2.0-0|libatspi2.0-0t64 libglib2.0-0|libglib2.0-0t64 libgtk-3-0|libgtk-3-0t64 libx11-6 libxcb1 libxext6 libxi6 libxtst6"
+  BROWSER_PKG_SPECS="gnupg fonts-noto fonts-noto-cjk fonts-liberation xvfb libnss3 libnspr4 libdbus-1-3 libatk1.0-0|libatk1.0-0t64 libatk-bridge2.0-0|libatk-bridge2.0-0t64 libcups2|libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2|libasound2t64 libatspi2.0-0|libatspi2.0-0t64 libglib2.0-0|libglib2.0-0t64 libgtk-3-0|libgtk-3-0t64 libx11-6 libxcb1 libxext6 libxi6 libxtst6"
   if [ "$DRY" = 1 ]; then
     echo "[dry-run] apt-get install browser deps (t64-aware): $BROWSER_PKG_SPECS"
   else
@@ -163,7 +167,38 @@ if [ "$BROWSER" = 1 ]; then
     apt-get install -y -qq --no-install-recommends $BROWSER_PKGS
   fi
 fi
+install_google_chrome(){
+  # Real Google Chrome (Patchright best practice) from Google's apt
+  # repo. amd64 only; idempotent; warn+skip instead of aborting.
+  local arch; arch="$(dpkg --print-architecture 2>/dev/null || echo unknown)"
+  if [ "$arch" != "amd64" ]; then
+    echo "WARNING: Google Chrome is amd64-only (this host: $arch); skipping --with-chrome, bundled Chromium stays default." >&2
+    return 0
+  fi
+  if [ "$DRY" = 1 ]; then
+    echo "[dry-run] install google-chrome-stable from Google apt repo (keyring /etc/apt/keyrings/google-chrome.gpg, source /etc/apt/sources.list.d/google-chrome.list); set PATCHRIGHT_CHANNEL=chrome if unset"
+    return 0
+  fi
+  if command -v google-chrome >/dev/null 2>&1 || command -v google-chrome-stable >/dev/null 2>&1; then
+    echo "Google Chrome already installed: $(google-chrome --version 2>/dev/null || google-chrome-stable --version 2>/dev/null || echo present)"
+    return 0
+  fi
+  echo "Installing Google Chrome (google-chrome-stable)..."
+  install -d -m 755 /etc/apt/keyrings
+  if ! curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor --yes -o /etc/apt/keyrings/google-chrome.gpg; then
+    echo "WARNING: could not fetch Google signing key; skipping Chrome (bundled Chromium stays default)." >&2
+    return 0
+  fi
+  chmod 644 /etc/apt/keyrings/google-chrome.gpg
+  echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list
+  if ! apt-get update -qq || ! apt-get install -y -qq google-chrome-stable; then
+    echo "WARNING: google-chrome-stable install failed; bundled Chromium stays default. Re-run: sudo bash install.sh --with-chrome" >&2
+    return 0
+  fi
+  echo "Google Chrome ready: $(google-chrome --version 2>/dev/null || echo installed)"
+}
 if ! id shopworker >/dev/null 2>&1; then run useradd --system --no-create-home --shell /usr/sbin/nologin shopworker; fi
+if [ "$CHROME" = 1 ]; then install_google_chrome; fi
 run mkdir -p "$APP/src" "$APP/packages" "$APP/browsers" "$APP/browser-profile" "$APP/browser-cache" "$APP/cloak-cache" "$ETC"
 run cp -a "$SRC_DIR/src/." "$APP/src/"
 run cp -a "$SRC_DIR/config" "$APP/"
@@ -221,7 +256,8 @@ fi
 setup_panel_login
 if [ "$BROWSER" = 1 ]; then
   if [ "$DRY" = 1 ]; then
-    echo "[dry-run] browser: Patchright (free, no key); download Chromium into $APP/browsers as shopworker; profile $APP/browser-profile"
+    echo "[dry-run] browser: Patchright (free, no key, no proxy); download Chromium into $APP/browsers as shopworker; profile $APP/browser-profile"
+    if [ "$CHROME" = 1 ]; then echo "[dry-run] chrome: real Google Chrome channel (PATCHRIGHT_CHANNEL=chrome if unset)"; fi
     if [ "$CLOAK" = 1 ]; then
       echo "[dry-run] cloak: cache dir $APP/cloak-cache; pre-download binary only if CLOAKBROWSER_LICENSE_KEY already in env/worker.env (never prompt/signup)"
     fi
@@ -233,6 +269,17 @@ if [ "$BROWSER" = 1 ]; then
     if [ -z "$(get_env BROWSER_ENGINE)" ]; then set_env BROWSER_ENGINE "patchright"; fi
     set_env PLAYWRIGHT_BROWSERS_PATH "$APP/browsers"
     set_env PATCHRIGHT_PROFILE_DIR "$APP/browser-profile"
+    # Locale/timezone stay opt-in env (BROWSER_LOCALE/BROWSER_TIMEZONE):
+    # forcing BD values while the egress IP is elsewhere would create
+    # a coherence mismatch. No proxy is required or configured.
+    if [ "$CHROME" = 1 ] && [ -z "$(get_env PATCHRIGHT_CHANNEL)" ]; then
+      if command -v google-chrome >/dev/null 2>&1 || command -v google-chrome-stable >/dev/null 2>&1; then
+        set_env PATCHRIGHT_CHANNEL "chrome"
+        echo "PATCHRIGHT_CHANNEL=chrome (real Google Chrome for capture)."
+      else
+        echo "WARNING: Chrome not present; PATCHRIGHT_CHANNEL left unset (bundled Chromium)." >&2
+      fi
+    fi
     # Operator-supplied cloak key via environment (sudo -E): persist to
     # the mode-660 env file so the service can use it. Never printed.
     if [ -n "${CLOAKBROWSER_LICENSE_KEY:-}" ] && [ -z "$(get_env CLOAKBROWSER_LICENSE_KEY)" ]; then

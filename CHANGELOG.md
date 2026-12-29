@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.4.0
+- Own stealth improvements on Patchright, **proxy-free by default**
+  (no proxy required/configured; `BROWSER_PROXY` remains an optional
+  env only): launch coherence via public Chromium/Playwright config
+  -- `ignore_default_args` suppresses `--enable-automation` /
+  `--enable-unsafe-swiftshader`; locale/timezone opt-in via
+  `BROWSER_LOCALE` (`--lang`) + `BROWSER_TIMEZONE` (`TZ` process
+  env) instead of CDP emulation, deliberately NOT installer
+  defaults (values must match the egress IP's apparent location or
+  the mismatch is itself a tell); WebRTC UDP leak prevention only
+  when a proxy is set. Passive human-like scroll/mouse before
+  screenshot (`BROWSER_HUMANIZE=1` default, never clicks/captcha).
+  Cloudflare interstitials get one reload retry after the bounded
+  wait, still `blocked` unscreenshotted if they never clear.
+  `/health` reports `browserHeadless`. `install.sh --with-chrome`
+  (implies `--with-browser`) installs real Google Chrome from
+  Google's apt repo (amd64, idempotent, warn+skip otherwise) and
+  sets `PATCHRIGHT_CHANNEL=chrome`; Docker `WITH_CHROME=1` likewise.
+  Honest limits documented: no fingerprint spoofing, IP reputation
+  dominates.
+
 ## 1.3.3
 - Browser capture waits (bounded ~20s) for Cloudflare-style
   "Just a moment..." interstitials to clear on their own before
