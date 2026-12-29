@@ -140,7 +140,26 @@ if [ "$BROWSER" = 1 ]; then
   # Chromium runtime deps + fonts (CJK for product pages) + Xvfb so
   # headed capture (Patchright best practice) runs on a display-less
   # VPS: the API unit wraps the service in xvfb-run when available.
-  run apt-get install -y -qq --no-install-recommends fonts-noto fonts-noto-cjk fonts-liberation xvfb libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0
+  # Ubuntu 24.04+/Debian trixie renamed several libs with a t64 suffix
+  # (libasound2 -> libasound2t64 etc.); pick whichever name has an apt
+  # candidate on this release, warn+skip any with none instead of
+  # aborting the whole install.
+  BROWSER_PKG_SPECS="fonts-noto fonts-noto-cjk fonts-liberation xvfb libnss3 libnspr4 libdbus-1-3 libatk1.0-0|libatk1.0-0t64 libatk-bridge2.0-0|libatk-bridge2.0-0t64 libcups2|libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2|libasound2t64 libatspi2.0-0|libatspi2.0-0t64 libglib2.0-0|libglib2.0-0t64 libgtk-3-0|libgtk-3-0t64 libx11-6 libxcb1 libxext6 libxi6 libxtst6"
+  if [ "$DRY" = 1 ]; then
+    echo "[dry-run] apt-get install browser deps (t64-aware): $BROWSER_PKG_SPECS"
+  else
+    BROWSER_PKGS=""
+    for spec in $BROWSER_PKG_SPECS; do
+      picked=""
+      for alt in $(echo "$spec" | tr '|' ' '); do
+        if apt-cache policy "$alt" 2>/dev/null | grep -q 'Candidate: [^(]'; then picked="$alt"; break; fi
+      done
+      if [ -n "$picked" ]; then BROWSER_PKGS="$BROWSER_PKGS $picked";
+      else echo "WARNING: no apt candidate for $spec on this release; skipping (browser may still run)" >&2; fi
+    done
+    # shellcheck disable=SC2086
+    apt-get install -y -qq --no-install-recommends $BROWSER_PKGS
+  fi
 fi
 if ! id shopworker >/dev/null 2>&1; then run useradd --system --no-create-home --shell /usr/sbin/nologin shopworker; fi
 run mkdir -p "$APP/src" "$APP/packages" "$APP/browsers" "$APP/browser-profile" "$APP/browser-cache" "$APP/cloak-cache" "$ETC"

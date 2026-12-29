@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1
+- Fix `install.sh --with-browser` (and Docker `WITH_BROWSER=1`) on
+  Ubuntu 24.04+/Debian trixie: Chromium deps renamed with a `t64`
+  suffix (`libasound2t64`, `libatk1.0-0t64`, ...) are now resolved via
+  `apt-cache policy` per release; packages with no candidate warn and
+  skip instead of aborting the install.
+
 ## 1.3.0
 - Browser capture fallback generalized (`src/browser_capture.py`;
   `src/cloak_capture.py` is now a compatibility shim): **Patchright is
