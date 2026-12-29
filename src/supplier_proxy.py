@@ -89,7 +89,12 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/health":
             with lock:
                 u = load_usage()
-            self.reply(200, {"ok": True, "stateless": True, "today": u["total"], "cacheHits": u["cacheHits"], "calls": u.get("calls") or {}, "overflowCalls": int(u.get("overflowCalls") or 0), "blocked": u.get("blocked", 0)})
+            try:
+                from browser_capture import browser_enabled, browser_engine
+                browser, engine = browser_enabled(), browser_engine()
+            except Exception:
+                browser, engine = False, ""
+            self.reply(200, {"ok": True, "stateless": True, "today": u["total"], "cacheHits": u["cacheHits"], "calls": u.get("calls") or {}, "overflowCalls": int(u.get("overflowCalls") or 0), "blocked": u.get("blocked", 0), "browserFallback": browser, "browserEngine": engine})
             return
         self.reply(404, {"error": "not found", "called": False})
 

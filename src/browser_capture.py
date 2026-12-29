@@ -508,7 +508,10 @@ def capture_product(url, slug=""):
                 closables, context, page = _open_patchright_page()
             else:
                 closables, context, page = _open_cloak_page(license_key)
-        except _CaptureUnavailable:
+        except _CaptureUnavailable as e:
+            # Safe to log: our own reason strings, no URL/proxy/key.
+            print(f"[browser-capture] unavailable engine={engine}: {e}",
+                  flush=True)
             return None  # graceful: caller keeps the static result
         guard = _RouteGuard(deadline)
         try:
@@ -562,6 +565,9 @@ def capture_product(url, slug=""):
             result["imageContentType"] = "image/jpeg"
         return result
     except Exception as e:
+        # Type only: messages can embed proxy/URL details.
+        print(f"[browser-capture] failed engine={engine}: "
+              f"{type(e).__name__}", flush=True)
         code = "timeout" if ("timeout" in type(e).__name__.lower()
                              or "timeout" in str(e).lower()) else "blocked"
         return {**base, "errorCode": code}
