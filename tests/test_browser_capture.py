@@ -309,6 +309,20 @@ assert "imageBase64" not in r, r
 PAGE_DATA = PRODUCT_DATA
 print("captcha page blocked OK")
 
+# 5b) Cloudflare interstitial that never clears: blocked, no
+# screenshot of the "Just a moment..." page sent for image search.
+PAGE_DATA = {**PRODUCT_DATA, "title": "Just a moment...",
+             "bodyText": "Enable JavaScript and cookies to continue",
+             "captcha": False, "imgs": []}
+reset(static_blocked)
+r = ep.extract_product("https://shop.example/product/car-1",
+                       browser_fallback=True)
+assert r["ok"] is False and r["errorCode"] == "blocked", r
+assert r["captureMethod"] == "patchright-blocked", r
+assert "imageBase64" not in r, r
+PAGE_DATA = PRODUCT_DATA
+print("cloudflare interstitial blocked OK")
+
 # 6) Legacy ENABLE_CLOAK_FALLBACK=0 disables; new name wins over legacy.
 reset(static_blocked)
 os.environ["ENABLE_CLOAK_FALLBACK"] = "0"

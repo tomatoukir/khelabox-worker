@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.3
+- Browser capture waits (bounded ~20s) for Cloudflare-style
+  "Just a moment..." interstitials to clear on their own before
+  collecting/screenshotting, and reports them `blocked` (no
+  screenshot) if they don't -- previously the challenge page itself
+  could be screenshotted and sent for image search. Challenge
+  tokens (`__cf_chl*`) are stripped from returned URLs.
+
 ## 1.3.2
 - Fix browser-deps apt resolution silently skipping most packages
   (xvfb, libatk, ...) on Ubuntu 24.04: `grep -q` under `pipefail`

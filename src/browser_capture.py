@@ -59,6 +59,10 @@ _BLOCK_PHRASES = (
     "complete the captcha", "enter the captcha", "security check",
     "checking your browser", "access denied", "request blocked",
     "unusual traffic", "bot detection", "please enable javascript and cookies",
+    "just a moment", "enable javascript and cookies to continue",
+    "checking if the site connection is secure",
+    "needs to review the security of your connection",
+    "verify you are not a bot", "attention required!",
 )
 _LOGIN_PHRASES = (
     "sign in to continue", "log in to continue", "login to continue",
@@ -466,6 +470,43 @@ def _open_cloak_page(license_key):
     return [context, browser], context, page
 
 
+def _challenge_pending(page):
+    try:
+        title = (page.title() or "").lower()
+    except Exception:
+        title = ""
+    try:
+        url = page.url or ""
+    except Exception:
+        url = ""
+    return "just a moment" in title or "__cf_chl" in url
+
+
+def _wait_for_challenge(page, deadline):
+    """Cloudflare-style interstitials often clear on their own in a
+    real headed browser after a few seconds. Poll (bounded, leaving
+    time to collect/screenshot) instead of screenshotting the
+    challenge page. Never clicks/solves anything."""
+    end = min(deadline - 6, time.time() + 20)
+    while time.time() < end and _challenge_pending(page):
+        try:
+            page.wait_for_timeout(1000)
+        except Exception:
+            break
+
+
+def _clean_final_url(url):
+    """Drop Cloudflare challenge tokens from the returned URL."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        qs = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query)
+              if not k.startswith("__cf_chl")]
+        return urllib.parse.urlunsplit(
+            parts._replace(query=urllib.parse.urlencode(qs)))
+    except Exception:
+        return url
+
+
 def capture_product(url, slug=""):
     """Render a non-1688 product page and capture its photo.
 
@@ -524,7 +565,8 @@ def capture_product(url, slug=""):
         except Exception:
             pass
         page.goto(url, wait_until="domcontentloaded", timeout=remaining_ms)
-        final_url = page.url or url
+        _wait_for_challenge(page, deadline)
+        final_url = _clean_final_url(page.url or url)
         final_host = (urllib.parse.urlsplit(final_url).hostname or "").lower()
         if is_1688_host(final_host):
             return None  # redirected to 1688: main handles those itself
