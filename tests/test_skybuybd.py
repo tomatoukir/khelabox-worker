@@ -25,8 +25,8 @@ DESC = {"result": '<div id="offer-template-0">'
         '<img src="https://cbu01.alicdn.com/img/ibank/O1CN01def_!!123-0-cib.jpg">'
         '</div>'}
 calls = []
-def fake_fetch(scheme, host, port, path, deadline):
-    calls.append((scheme, host, port, path))
+def fake_fetch(scheme, host, port, path, deadline, extra_headers=None):
+    calls.append((scheme, host, port, path, extra_headers))
     return 200, {"content-type": "application/json"}, json.dumps(DESC).encode()
 orig_fetch, orig_ips = ep._fetch_once, ep._public_ips
 ep._fetch_once = fake_fetch
@@ -38,12 +38,15 @@ try:
     assert r["imageUrl"].endswith("O1CN01def_!!123-0-cib.jpg"), r  # middle of 2
     assert len(r["images"]) == 2, r
     assert r["image"] == r["imageUrl"], r
-    assert calls == [("https", "api.skybuybd.com", 443,
-                      "/v1/customer/description/abb-1095681022364")], calls
+    assert calls[0][:4] == ("https", "api.skybuybd.com", 443,
+                      "/v1/customer/description/abb-1095681022364"), calls
+    # bcode header required for some products (404 without it)
+    assert calls[0][4]["bcode"] == ep._skybuybd_bcode("abb-1095681022364"), calls
+    assert r["offerUrl"] == "https://detail.1688.com/offer/1095681022364.html", r
     print("api success OK", r["imageUrl"])
 
     # Non-200 description -> no-photo but offerId surfaced, no browser
-    ep._fetch_once = lambda *a: (404, {}, b'{"error":"not found"}')
+    ep._fetch_once = lambda *a, **k: (404, {}, b'{"error":"not found"}')
     ep._fetch_page = lambda url, deadline: (_ for _ in ()).throw(ep.ExtractError("blocked"))
     r = ep.extract_product(URL, browser_fallback=True)
     assert not r["ok"] and r["errorCode"] == "no-photo", r
@@ -51,7 +54,7 @@ try:
     print("non-200 offerId OK")
 
     # No alicdn images -> fall through
-    ep._fetch_once = lambda *a: (200, {}, json.dumps({"result": "<p>none</p>"}).encode())
+    ep._fetch_once = lambda *a, **k: (200, {}, json.dumps({"result": "<p>none</p>"}).encode())
     r = ep.extract_product(URL, browser_fallback=False)
     assert not r["ok"] and r["errorCode"] == "blocked", r
     print("no-image fallthrough OK")

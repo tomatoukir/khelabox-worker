@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0
+- skybuybd: send the web client's public `bcode` header on the
+  description API call. Some products 404 without it and return
+  their description images with it (verified 2026-12-29:
+  `abb-0195514218935` -> offer `640069763480`, 6 alicdn images).
+  Also return `offerUrl` (1688 offer page) alongside `offerId`.
+
 ## 1.6.2
 - skybuybd: fix offer-ID decode for 12-digit offers (slug `abb-0`
   prefix now always stripped; `abb-0195514218935` -> `640069763480`),

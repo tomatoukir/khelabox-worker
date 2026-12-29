@@ -54,6 +54,7 @@ SSRF safety (the URL is customer-supplied, so treat it as hostile):
     Global rate limit + a small concurrency cap so the worker cannot
     be used as a fetch cannon
 """
+import base64
 import gzip
 import html as html_mod
 import ipaddress
@@ -214,7 +215,7 @@ def _read_capped(sock_file, limit):
     return b"".join(chunks)[:limit]
 
 
-def _fetch_once(scheme, host, port, path, deadline):
+def _fetch_once(scheme, host, port, path, deadline, extra_headers=None):
     """One HTTP request to a pinned, validated IP.
     Returns (status, headers dict lower-cased, body bytes capped)."""
     ips = _public_ips(host, port, deadline)
@@ -243,8 +244,13 @@ def _fetch_once(scheme, host, port, path, deadline):
                 "Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n"
                 "Accept-Language: en-US,en;q=0.9\r\n"
                 "Accept-Encoding: identity\r\n"
-                "Connection: close\r\n\r\n"
             )
+            for hk, hv in (extra_headers or {}).items():
+                hk = re.sub(r"[^A-Za-z0-9-]", "", str(hk))
+                hv = re.sub(r"[\r\n]", "", str(hv))
+                if hk and hv:
+                    req += f"{hk}: {hv}\r\n"
+            req += "Connection: close\r\n\r\n"
             sock.sendall(req.encode("ascii", "ignore"))
             f = sock.makefile("rb")
             status_line = f.readline(8192).decode("iso-8859-1", "replace")
@@ -546,7 +552,13 @@ def _valid_image_url(raw, base_url, deadline):
 # builds the slug as "abb-0" + each offer digit shifted +5 mod 10, so
 # decoding is digit-5. GET api.skybuybd.com/v1/customer/description/
 # abb-<offerId> returns JSON whose "result" is the 1688 description
-# HTML with alicdn product images. No auth. Host is hard-coded; the
+# HTML with alicdn product images. No auth, but the web client's
+# public "bcode" header is required for some products (verified
+# 2026-12-29: abb-640069763480 404s without it, 200 with it; the
+# shoe product worked either way). bcode is obfuscation, not a
+# secret: reversed base64 of the lowercased code with len%9 inserted
+# after the first character (their JS bundle, function ap).
+# Host is hard-coded; the
 # only user input is validated digits, fetched via the same pinned-IP
 # SSRF-safe path as every other fetch.
 _SKYBUYBD_HOSTS = ("skybuybd.com", "www.skybuybd.com")
@@ -576,6 +588,11 @@ def skybuybd_offer_id(url):
     return offer
 
 
+def _skybuybd_bcode(code):
+    t = base64.b64encode(code.lower().encode()).decode()
+    return (t[:1] + str(len(code) % 9) + t[1:])[::-1]
+
+
 def _skybuybd_extract(url, base, deadline):
     """Result dict on success, None to fall through to normal paths."""
     if os.environ.get("ENABLE_SKYBUYBD_API", "1").strip() == "0":
@@ -584,16 +601,20 @@ def _skybuybd_extract(url, base, deadline):
     if not offer_id:
         return None
     try:
+        code = f"abb-{offer_id}"
         status, _headers, body = _fetch_once(
             "https", _SKYBUYBD_API_HOST, 443,
-            f"/v1/customer/description/abb-{offer_id}",
-            min(deadline, time.time() + 10.0))
+            f"/v1/customer/description/{code}",
+            min(deadline, time.time() + 10.0),
+            extra_headers={"bcode": _skybuybd_bcode(code),
+                           "Origin": "https://skybuybd.com"})
         if status != 200:
             # No description cached for this product, but the offer
             # ID is still exact: surface it for the main site's 1688
             # lookup and skip the doomed browser capture.
             return {**base, "ok": False, "errorCode": "no-photo",
                     "offerId": offer_id,
+                    "offerUrl": f"https://detail.1688.com/offer/{offer_id}.html",
                     "captureMethod": "skybuybd-api"}
         payload = json.loads(body.decode("utf-8", "replace"))
         desc = payload.get("result") if isinstance(payload, dict) else ""
@@ -625,7 +646,9 @@ def _skybuybd_extract(url, base, deadline):
     image_url = images[len(images) // 2]
     return {**base, "ok": True, "title": base.get("slugTitle", ""),
             "imageUrl": image_url, "images": images,
-            "offerId": offer_id, "captureMethod": "skybuybd-api"}
+            "offerId": offer_id,
+            "offerUrl": f"https://detail.1688.com/offer/{offer_id}.html",
+            "captureMethod": "skybuybd-api"}
 
 
 # ------------------------------------------------------------ public API
