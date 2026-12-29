@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.2
+- skybuybd: fix offer-ID decode for 12-digit offers (slug `abb-0`
+  prefix now always stripped; `abb-0195514218935` -> `640069763480`),
+  support `abc-` codes, and when the description API 404s return
+  `no-photo` with the exact `offerId` (main site can 1688-lookup it)
+  instead of wasting a browser capture on the Cloudflare wall.
+
 ## 1.6.1
 - skybuybd: description images are detail art (factory promos first,
   product photos middle, size charts last); `imageUrl` now picks the

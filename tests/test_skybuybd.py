@@ -15,6 +15,8 @@ assert ep.skybuybd_offer_id("https://skybuybd.com/product/other-123") == ""
 assert ep.skybuybd_offer_id("https://evil.com/product/abb-06540136577819") == ""
 assert ep.skybuybd_offer_id("https://skybuybd.com.evil.com/product/abb-06540136577819") == ""
 assert ep.skybuybd_offer_id("javascript:alert(1)") == ""
+assert ep.skybuybd_offer_id("https://skybuybd.com/product/abb-0195514218935") == "640069763480"
+assert ep.skybuybd_offer_id("https://skybuybd.com/product/abc-06540136577819") == "1095681022364"
 print("decode OK")
 
 DESC = {"result": '<div id="offer-template-0">'
@@ -40,12 +42,13 @@ try:
                       "/v1/customer/description/abb-1095681022364")], calls
     print("api success OK", r["imageUrl"])
 
-    # Non-200 -> fall through (static fetch then fails via fake 403 page fetch)
-    ep._fetch_once = lambda *a: (500, {}, b"err")
+    # Non-200 description -> no-photo but offerId surfaced, no browser
+    ep._fetch_once = lambda *a: (404, {}, b'{"error":"not found"}')
     ep._fetch_page = lambda url, deadline: (_ for _ in ()).throw(ep.ExtractError("blocked"))
-    r = ep.extract_product(URL, browser_fallback=False)
-    assert not r["ok"] and r["errorCode"] == "blocked", r
-    print("non-200 fallthrough OK")
+    r = ep.extract_product(URL, browser_fallback=True)
+    assert not r["ok"] and r["errorCode"] == "no-photo", r
+    assert r["offerId"] == "1095681022364" and r["captureMethod"] == "skybuybd-api", r
+    print("non-200 offerId OK")
 
     # No alicdn images -> fall through
     ep._fetch_once = lambda *a: (200, {}, json.dumps({"result": "<p>none</p>"}).encode())

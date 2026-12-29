@@ -551,7 +551,7 @@ def _valid_image_url(raw, base_url, deadline):
 # SSRF-safe path as every other fetch.
 _SKYBUYBD_HOSTS = ("skybuybd.com", "www.skybuybd.com")
 _SKYBUYBD_API_HOST = "api.skybuybd.com"
-_SKYBUYBD_PATH = re.compile(r"^/product/abb-(\d{8,20})/?$")
+_SKYBUYBD_PATH = re.compile(r"^/product/(?:abb|abc)-0(\d{7,19})/?$")
 
 
 def skybuybd_offer_id(url):
@@ -567,10 +567,10 @@ def skybuybd_offer_id(url):
     m = _SKYBUYBD_PATH.match(parts.path or "")
     if not m:
         return ""
-    digits = m.group(1)
-    if len(digits) > 13 and digits.startswith("0"):
-        digits = digits[1:]  # "abb-0" prefix from their slug builder
-    offer = "".join(str((int(d) - 5) % 10) for d in digits)
+    # Slug is "abb-0" + encoded offer ID; the 0 is always a prefix,
+    # whatever the offer ID length (12-digit offers broke when only
+    # 14-digit slugs were stripped, verified 2026-12-29).
+    offer = "".join(str((int(d) - 5) % 10) for d in m.group(1))
     if offer.startswith("0") or not (8 <= len(offer) <= 16):
         return ""
     return offer
@@ -589,7 +589,12 @@ def _skybuybd_extract(url, base, deadline):
             f"/v1/customer/description/abb-{offer_id}",
             min(deadline, time.time() + 10.0))
         if status != 200:
-            return None
+            # No description cached for this product, but the offer
+            # ID is still exact: surface it for the main site's 1688
+            # lookup and skip the doomed browser capture.
+            return {**base, "ok": False, "errorCode": "no-photo",
+                    "offerId": offer_id,
+                    "captureMethod": "skybuybd-api"}
         payload = json.loads(body.decode("utf-8", "replace"))
         desc = payload.get("result") if isinstance(payload, dict) else ""
         if not isinstance(desc, str) or not desc:
