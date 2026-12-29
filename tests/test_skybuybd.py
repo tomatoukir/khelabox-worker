@@ -17,6 +17,9 @@ assert ep.skybuybd_offer_id("https://skybuybd.com.evil.com/product/abb-065401365
 assert ep.skybuybd_offer_id("javascript:alert(1)") == ""
 assert ep.skybuybd_offer_id("https://skybuybd.com/product/abb-0195514218935") == "640069763480"
 assert ep.skybuybd_offer_id("https://skybuybd.com/product/abc-06540136577819") == "1095681022364"
+assert ep.skybuybd_offer_id("https://skyone.global/product/abb-06540136577819") == "1095681022364"
+assert ep.skybuybd_offer_id("https://www.skyone.global/product/abb-0195514218935") == "640069763480"
+assert ep.skybuybd_offer_id("https://skyone.global.evil.com/product/abb-06540136577819") == ""
 print("decode OK")
 
 DESC = {"result": '<div id="offer-template-0">'
@@ -67,6 +70,27 @@ try:
     assert not r["ok"] and calls == [], (r, calls)
     del os.environ["ENABLE_SKYBUYBD_API"]
     print("kill switch OK")
+finally:
+    ep._fetch_once, ep._public_ips = orig_fetch, orig_ips
+
+# skyone.global: same backend, own captureMethod + kill switch
+ep._fetch_once = fake_fetch
+ep._public_ips = lambda host, port, deadline: []
+try:
+    calls.clear()
+    r = ep.extract_product("https://skyone.global/product/abb-06540136577819",
+                           browser_fallback=True)
+    assert r["ok"] and r["captureMethod"] == "skyone-api", r
+    assert r["offerId"] == "1095681022364" and r["host"] == "skyone.global", r
+    assert calls and calls[0][1] == "api.skybuybd.com", calls
+    os.environ["ENABLE_SKYONE_API"] = "0"
+    calls.clear()
+    ep._fetch_page = lambda url, deadline: (_ for _ in ()).throw(ep.ExtractError("blocked"))
+    r = ep.extract_product("https://skyone.global/product/abb-06540136577819",
+                           browser_fallback=False)
+    assert not r["ok"] and calls == [], (r, calls)
+    del os.environ["ENABLE_SKYONE_API"]
+    print("skyone OK")
 finally:
     ep._fetch_once, ep._public_ips = orig_fetch, orig_ips
 

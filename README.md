@@ -42,7 +42,9 @@ server.
   returns the first alicdn image as `imageUrl` plus `offerId`
   (`captureMethod: "skybuybd-api"`, no browser spent); the main site
   resolves the title from `offerId` via its 1688 API or image-searches
-  the photo. `ENABLE_SKYBUYBD_API=0` disables.
+  the photo. `ENABLE_SKYBUYBD_API=0` disables. **skyone.global** (same
+  operator/backend) works identically with
+  `captureMethod: "skyone-api"`; `ENABLE_SKYONE_API=0` disables it.
 - **Optional supplier API proxy** (separate module, fail-closed) —
   forwards allowlisted supplier API calls with *your own* credential
   appended server-side, explicit reason-per-host rules, daily budget

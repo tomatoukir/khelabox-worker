@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0
+- **skyone.global extractor**: same operator/backend as skybuybd
+  (verified 2026-12-29: same `api.skybuybd.com` base, `abb-0`
+  digit+5 encoding, description + `bcode` call in its JS bundle,
+  product pages Cloudflare-403). skyone product links now resolve
+  via the same API path with `captureMethod: "skyone-api"`;
+  kill switch `ENABLE_SKYONE_API=0` (`ENABLE_SKYBUYBD_API=0`
+  disables both).
+
 ## 1.7.0
 - skybuybd: send the web client's public `bcode` header on the
   description API call. Some products 404 without it and return

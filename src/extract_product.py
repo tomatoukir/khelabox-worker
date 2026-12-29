@@ -561,7 +561,20 @@ def _valid_image_url(raw, base_url, deadline):
 # Host is hard-coded; the
 # only user input is validated digits, fetched via the same pinned-IP
 # SSRF-safe path as every other fetch.
-_SKYBUYBD_HOSTS = ("skybuybd.com", "www.skybuybd.com")
+# skyone.global is the same operator/backend (verified 2026-12-29:
+# same api.skybuybd.com base, same abb-0 encoding, same description
+# + bcode call in its JS bundle, product pages Cloudflare-403).
+_SKY_SITES = {
+    "skybuybd.com": ("skybuybd-api", "https://skybuybd.com",
+                     "ENABLE_SKYBUYBD_API"),
+    "www.skybuybd.com": ("skybuybd-api", "https://skybuybd.com",
+                         "ENABLE_SKYBUYBD_API"),
+    "skyone.global": ("skyone-api", "https://skyone.global",
+                      "ENABLE_SKYONE_API"),
+    "www.skyone.global": ("skyone-api", "https://skyone.global",
+                          "ENABLE_SKYONE_API"),
+}
+_SKYBUYBD_HOSTS = tuple(_SKY_SITES)
 _SKYBUYBD_API_HOST = "api.skybuybd.com"
 _SKYBUYBD_PATH = re.compile(r"^/product/(?:abb|abc)-0(\d{7,19})/?$")
 
@@ -594,9 +607,16 @@ def _skybuybd_bcode(code):
 
 
 def _skybuybd_extract(url, base, deadline):
-    """Result dict on success, None to fall through to normal paths."""
-    if os.environ.get("ENABLE_SKYBUYBD_API", "1").strip() == "0":
+    """Result dict on success, None to fall through to normal paths.
+    Serves skybuybd.com and skyone.global (same backend)."""
+    host = (urllib.parse.urlsplit(str(url or "")).hostname or "").lower()
+    method, origin, env_name = _SKY_SITES.get(host, (None, None, None))
+    if not method:
         return None
+    if os.environ.get(env_name, "1").strip() == "0":
+        return None
+    if os.environ.get("ENABLE_SKYBUYBD_API", "1").strip() == "0":
+        return None  # master kill switch covers both sites
     offer_id = skybuybd_offer_id(url)
     if not offer_id:
         return None
@@ -607,7 +627,7 @@ def _skybuybd_extract(url, base, deadline):
             f"/v1/customer/description/{code}",
             min(deadline, time.time() + 10.0),
             extra_headers={"bcode": _skybuybd_bcode(code),
-                           "Origin": "https://skybuybd.com"})
+                           "Origin": origin})
         if status != 200:
             # No description cached for this product, but the offer
             # ID is still exact: surface it for the main site's 1688
@@ -615,7 +635,7 @@ def _skybuybd_extract(url, base, deadline):
             return {**base, "ok": False, "errorCode": "no-photo",
                     "offerId": offer_id,
                     "offerUrl": f"https://detail.1688.com/offer/{offer_id}.html",
-                    "captureMethod": "skybuybd-api"}
+                    "captureMethod": method}
         payload = json.loads(body.decode("utf-8", "replace"))
         desc = payload.get("result") if isinstance(payload, dict) else ""
         if not isinstance(desc, str) or not desc:
@@ -648,7 +668,7 @@ def _skybuybd_extract(url, base, deadline):
             "imageUrl": image_url, "images": images,
             "offerId": offer_id,
             "offerUrl": f"https://detail.1688.com/offer/{offer_id}.html",
-            "captureMethod": "skybuybd-api"}
+            "captureMethod": method}
 
 
 # ------------------------------------------------------------ public API
@@ -757,7 +777,7 @@ def extract_product(url, browser_fallback=None):
     result = _extract_static(url)
     if browser_fallback is False:
         return result
-    if result.get("captureMethod") == "skybuybd-api":
+    if result.get("captureMethod") in ("skybuybd-api", "skyone-api"):
         return result  # API already resolved it; never spend a browser
     forced = browser_fallback is True
     if result.get("errorCode") in ("invalid", "rate-limited"):
