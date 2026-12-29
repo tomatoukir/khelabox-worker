@@ -13,7 +13,7 @@ except Exception:
     CFG = {}
 TOKEN = os.environ.get("WORKER_TOKEN") or CFG.get("token", "")
 SITE = os.environ.get("MAIN_SITE_URL", "http://127.0.0.1:3001")
-LIBRE = os.environ.get("TRANSLATE_URL", "http://127.0.0.1:5002")  # Argos translate service, LibreTranslate-shaped API
+LIBRE = os.environ.get("TRANSLATE_URL", "http://127.0.0.1:5003")  # LibreTranslate wrapper (TRANSLATION_ENGINE=libre default; set 5002 for Argos), LibreTranslate-shaped API
 CJK = re.compile(r"[\u3400-\u9fff]")
 
 def call(url, data=None, timeout=30):
