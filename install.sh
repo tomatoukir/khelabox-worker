@@ -38,7 +38,7 @@ for line in lines:
         out.append(line)
 if not seen: out.append(f"{k}={v}")
 tmp = str(p) + ".tmp"
-pathlib.Path(tmp).write_text("\n".join(out) + "\n"); os.chmod(tmp, 0o600)
+pathlib.Path(tmp).write_text("\n".join(out) + "\n"); os.chmod(tmp, 0o660)
 os.replace(tmp, p)
 PYEOF
 }
@@ -55,7 +55,7 @@ setup_panel_login(){
     echo "[dry-run] final step: ask panel admin email, then password (blank = auto-generate); save PANEL_EMAIL/PANEL_PASSWORD mode 600"
     PANEL_LOGIN_EMAIL="${email:-admin@example.com}"; return 0
   fi
-  mkdir -p "$ETC"; [ -f "$ENV_FILE" ] || : > "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  mkdir -p "$ETC"; [ -f "$ENV_FILE" ] || : > "$ENV_FILE"; chgrp shopworker "$ETC" "$ENV_FILE" 2>/dev/null || true; chmod 770 "$ETC"; chmod 660 "$ENV_FILE"
   if [ "$interactive" = 1 ]; then
     echo ""
     echo "== Final step: worker panel login =="
@@ -101,7 +101,7 @@ setup_panel_login(){
   set_env PANEL_PASSWORD "$pw"
   set_env PANEL_BIND "0.0.0.0"
   set_env PANEL_PORT "8790"
-  chmod 600 "$ENV_FILE"
+  chgrp shopworker "$ETC" "$ENV_FILE" 2>/dev/null || true; chmod 770 "$ETC"; chmod 660 "$ENV_FILE"
 }
 print_panel_login(){
   local ip; ip="$(hostname -I 2>/dev/null | awk '{print $1}')"; [ -n "$ip" ] || ip="<vps-ip>"
@@ -178,6 +178,7 @@ fi
 setup_panel_login
 run chown -R shopworker:shopworker "$APP" 2>/dev/null || true
 for u in "$SRC_DIR"/systemd/*; do run install -m 644 "$u" /etc/systemd/system/; done
+run chgrp shopworker "$ETC" "$ETC/worker.env"; run chmod 770 "$ETC"; run chmod 660 "$ETC/worker.env"
 run systemctl daemon-reload
 run systemctl enable --now shop-worker-translate shop-worker-api shop-worker-panel shop-worker-queue.timer
 run systemctl restart shop-worker-translate shop-worker-api shop-worker-panel
