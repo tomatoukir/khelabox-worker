@@ -8,23 +8,46 @@ whitelisted + masked, logs are bounded + redacted, and the worker token is
 only ever sent server-side to the local translate/API services.
 
 Bind defaults to 127.0.0.1 — reach it through an SSH tunnel:
-  ssh -L 8790:127.0.0.1:8790 user@worker   then open http://127.0.0.1:8790
+  direct: http://<worker-ip>:8790 (PANEL_BIND=0.0.0.0) or SSH tunnel
 """
 import hashlib, hmac, html, json, os, re, secrets, shutil, subprocess
 import time, urllib.error, urllib.parse, urllib.request
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SERVICES = {  # key -> (label, systemd unit, health port env, default port)
+DEFAULT_SERVICES = {  # key -> (label, systemd unit, health port env, default port)
     "translate": ("Translation", "shop-worker-translate.service", "TRANSLATE_PORT", 5002),
     "api": ("API / extractor / supplier proxy", "shop-worker-api.service", "WORKER_API_PORT", 8788),
     "queue": ("Translation queue timer", "shop-worker-queue.timer", None, None),
     "panel": ("Worker panel", "shop-worker-panel.service", "PANEL_PORT", 8790),
 }
+
+
+def services():
+    """Service map with optional unit-name overrides for existing installs
+    (PANEL_UNIT_TRANSLATE / _API / _QUEUE / _PANEL)."""
+    out = {}
+    for key, (label, unit, port_env, port) in DEFAULT_SERVICES.items():
+        out[key] = (label, os.environ.get(f"PANEL_UNIT_{key.upper()}") or unit, port_env, port)
+    return out
+
+
+def base_path():
+    """Optional reverse-proxy prefix, e.g. /admin/worker-panel (no trailing /)."""
+    b = (os.environ.get("PANEL_BASE_PATH") or "").strip()
+    if not b or b == "/":
+        return ""
+    if not b.startswith("/"):
+        b = "/" + b
+    return b.rstrip("/")
+
+
+def panel_url(path):
+    return base_path() + path
 SECRET_KEYS = ("WORKER_TOKEN", "PANEL_PASSWORD", "PANEL_TOKEN",
                "PANEL_SESSION_SECRET", "SUPPLIER_CREDENTIAL_VALUE")
 CONFIG_KEYS = ("WORKER_BIND", "WORKER_API_PORT", "TRANSLATE_PORT", "PANEL_BIND",
-               "PANEL_PORT", "WORKER_TIMEZONE", "MAIN_SITE_URL", "TRANSLATE_URL",
+               "PANEL_PORT", "PANEL_BASE_PATH", "WORKER_TIMEZONE", "MAIN_SITE_URL", "TRANSLATE_URL",
                "ENABLE_SUPPLIER_PROXY", "SUPPLIER_CREDENTIAL_PARAM",
                "SUPPLIER_DAILY_BUDGET", "PANEL_ALLOW_RESTART")
 TRANSLATE_PAIRS = {("zh", "en"), ("en", "bn"), ("en", "zh"), ("bn", "en")}
@@ -75,7 +98,10 @@ def masked_config():
         v = os.environ.get(k, "")
         out[k] = redact(v) if v else "(default)"
     for k in SECRET_KEYS:
-        out[k] = "•••• configured" if os.environ.get(k) else "not set"
+        configured = bool(os.environ.get(k)) or (
+            k == "SUPPLIER_CREDENTIAL_VALUE"
+            and os.environ.get("SUPPLIER_CREDENTIAL_CONFIGURED") == "1")
+        out[k] = "•••• configured" if configured else "not set"
     hosts = [h for h in env("SUPPLIER_ALLOWED_HOSTS").split(",") if h.strip()]
     out["SUPPLIER_ALLOWED_HOSTS"] = f"{len(hosts)} host(s) configured" if hosts else "none (proxy disabled)"
     return out
@@ -167,7 +193,7 @@ def http_json(url, body=None, timeout=8, token=True):
 
 def service_status():
     out = []
-    for key, (label, unit, port_env, port) in SERVICES.items():
+    for key, (label, unit, port_env, port) in services().items():
         state, source = "unknown", "none"
         if systemd_available():
             code, txt = _run(["systemctl", "is-active", unit], timeout=3)
@@ -181,14 +207,29 @@ def service_status():
 
 
 def restart_service(key):
-    if key not in SERVICES:
+    if key not in services():
         return 400, {"ok": False, "error": "unknown service (not in allowlist)"}
     if env("PANEL_ALLOW_RESTART", "1") == "0":
         return 403, {"ok": False, "error": "restart disabled by PANEL_ALLOW_RESTART=0"}
     if not systemd_available():
         return 503, {"ok": False, "error": "systemd not available here (Docker/non-systemd host); "
                                            "restart the container or service manually"}
-    unit = SERVICES[key][1]
+    unit = services()[key][1]
+    if not re.fullmatch(r"[A-Za-z0-9_.@-]+\.(service|timer)", unit):
+        return 400, {"ok": False, "error": "invalid configured unit name"}
+    if key == "panel":
+        # Restarting ourselves would kill this HTTP response (proxy 502),
+        # so schedule it 1s out in a detached shell and reply first.
+        try:
+            subprocess.Popen(["/bin/sh", "-c",
+                              f"sleep 1; sudo -n systemctl restart {unit} || "
+                              f"systemctl restart {unit}"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+            return 200, {"ok": True, "service": key, "unit": unit,
+                         "message": "panel restarting; reload in a few seconds"}
+        except Exception as e:
+            return 502, {"ok": False, "error": redact(str(e))[:300]}
     # Scoped sudoers rule installed by install.sh allows exactly these units.
     code, txt = _run(["sudo", "-n", "systemctl", "restart", unit], timeout=30)
     if code != 0:
@@ -199,14 +240,14 @@ def restart_service(key):
 
 
 def service_logs(key, lines):
-    if key not in SERVICES:
+    if key not in services():
         return 400, {"ok": False, "error": "unknown service (not in allowlist)"}
     lines = max(1, min(int(lines or 100), 200))
     if not (systemd_available() and shutil.which("journalctl")):
         return 200, {"ok": True, "available": False, "lines": [],
                      "message": "journald not available here (Docker/non-systemd host); "
                                 "use your container/host log viewer"}
-    code, txt = _run(["journalctl", "-u", SERVICES[key][1], "-n", str(lines),
+    code, txt = _run(["journalctl", "-u", services()[key][1], "-n", str(lines),
                       "--no-pager", "-o", "short-iso"], timeout=10)
     if code != 0:
         return 200, {"ok": True, "available": False, "lines": [],
@@ -224,7 +265,7 @@ def supplier_status():
     return {
         "enabled": env("ENABLE_SUPPLIER_PROXY", "1") != "0" and bool(hosts),
         "hostsConfigured": len(hosts),
-        "credentialConfigured": bool(env("SUPPLIER_CREDENTIAL_VALUE")),
+        "credentialConfigured": bool(env("SUPPLIER_CREDENTIAL_VALUE")) or env("SUPPLIER_CREDENTIAL_CONFIGURED") == "1",
         "credentialParam": env("SUPPLIER_CREDENTIAL_PARAM", "userid"),
         "dailyBudget": int(budget) if budget.isdigit() else None,
         "budgetNote": None if budget.isdigit() else
@@ -235,6 +276,8 @@ def supplier_status():
         "blocked": health.get("blocked") if code == 200 else None,
         "overflowCalls": health.get("overflowCalls") if code == 200 else None,
         "cacheHits": health.get("cacheHits") if code == 200 else None,
+        "allowedHosts": ",".join(hosts),
+        "overflowPerDay": env("SUPPLIER_SEARCH_OVERFLOW", "100"),
     }
 
 
@@ -262,6 +305,70 @@ def update_check():
     except Exception as e:
         return {"ok": False, "configured": True, "current": cur,
                 "error": redact(str(e))[:200]}
+
+
+def save_supplier_setup(body):
+    """Save supplier API setup to the worker env file (mode 600).
+    Credential is write-only: blank keeps the existing value, it is
+    never returned. Restart API service to apply."""
+    path = env("PANEL_ENV_FILE", "/etc/shop-worker/worker.env")
+    hosts = [h.strip().lower() for h in str(body.get("allowedHosts", "")).split(",") if h.strip()]
+    for h in hosts:
+        if not re.fullmatch(r"[a-z0-9.-]+(?::\d{1,5})?", h):
+            return 400, {"ok": False, "error": f"invalid host: {h[:60]}"}
+    param = str(body.get("credentialParam", "userid")).strip() or "userid"
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", param):
+        return 400, {"ok": False, "error": "invalid credential parameter"}
+    def num(name, lo, hi):
+        v = str(body.get(name, "")).strip()
+        return v if v.isdigit() and lo <= int(v) <= hi else None
+    budget, overflow = num("dailyBudget", 0, 100000), num("overflow", 0, 10000)
+    if budget is None or overflow is None:
+        return 400, {"ok": False, "error": "daily budget / overflow must be numbers"}
+    updates = {
+        "ENABLE_SUPPLIER_PROXY": "0" if str(body.get("enabled")) == "0" else "1",
+        "SUPPLIER_ALLOWED_HOSTS": ",".join(hosts),
+        "SUPPLIER_CREDENTIAL_PARAM": param,
+        "SUPPLIER_DAILY_BUDGET": budget,
+        "SUPPLIER_SEARCH_OVERFLOW": overflow,
+    }
+    cred = str(body.get("credential", "")).strip()
+    if cred:
+        if len(cred) > 500 or any(c in cred for c in "\r\n"):
+            return 400, {"ok": False, "error": "invalid credential"}
+        updates["SUPPLIER_CREDENTIAL_VALUE"] = cred
+        updates["SUPPLIER_CREDENTIAL_CONFIGURED"] = "1"
+    try:
+        lines = []
+        if os.path.exists(path):
+            with open(path) as f:
+                lines = f.read().splitlines()
+        seen = set()
+        out = []
+        for line in lines:
+            k = line.split("=", 1)[0].strip() if "=" in line else ""
+            if k in updates:
+                out.append(f"{k}={updates[k]}"); seen.add(k)
+            else:
+                out.append(line)
+        for k, v in updates.items():
+            if k not in seen:
+                out.append(f"{k}={v}")
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            f.write("\n".join(out) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+        for k, v in updates.items():
+            os.environ[k] = v
+    except Exception as e:
+        return 500, {"ok": False, "error": "could not save env file: " + redact(str(e))[:200]}
+    code, obj = restart_service("api")
+    return 200, {"ok": True, "saved": True, "apiRestarted": code == 200,
+                 "credentialConfigured": bool(cred) or bool(env("SUPPLIER_CREDENTIAL_VALUE"))
+                 or env("SUPPLIER_CREDENTIAL_CONFIGURED") == "1",
+                 "hostsConfigured": len(hosts), "dailyBudget": int(budget),
+                 "overflow": int(overflow)}
 
 
 # ---------- sessions (signed cookie, stateless) ----------
@@ -309,16 +416,26 @@ pre{background:#0b2530;color:#d7f0ea;padding:12px;border-radius:8px;overflow:aut
 
 LOGIN = """<div class="card login"><h2>ShopWorker Panel</h2>
 <p class="mut">Worker admin — localhost / SSH tunnel only.</p>__ERR__
-<form method="post" action="/login"><label>Panel password
+<form method="post" action="__BASE__/login"><label>Panel password
 <input type="password" name="password" autocomplete="current-password" required autofocus></label>
 <button style="width:100%">Log in</button></form></div>"""
 
 DASH = """<header><b>ShopWorker Panel</b><span id="ver" class="mut" style="color:#bcd"></span>
-<form method="post" action="/logout"><input type="hidden" name="csrf" value="__CSRF__">
+<form method="post" action="__BASE__/logout"><input type="hidden" name="csrf" value="__CSRF__">
 <button class="ghost">Log out</button></form></header><main>
 <section class="card"><h2>System</h2><div id="sys" class="mut">Loading…</div></section>
 <section class="card"><h2>Services</h2><div id="svc" class="mut">Loading…</div></section>
 <section class="card"><h2>Supplier proxy</h2><div id="sup" class="mut">Loading…</div></section>
+<section class="card"><h2>1688 / Supplier API Setup</h2>
+<label>Enable supplier API <select id="apiEnabled"><option value="1">Enabled</option><option value="0">Disabled</option></select></label>
+<label>API userid / credential <input id="apiCred" type="password" placeholder="•••• configured — leave blank to keep" autocomplete="off"></label>
+<label>Credential parameter <input id="apiParam" value="userid"></label>
+<label>Allowed API hosts (comma separated) <input id="apiHosts" placeholder="api.example.com"></label>
+<label>Daily budget (calls) <input id="apiBudget" type="number" min="0" max="100000"></label>
+<label>Search overflow / day <input id="apiOverflow" type="number" min="0" max="10000"></label>
+<div class="row"><button onclick="saveApi()">Save API setup</button>
+<button class="ghost" onclick="testApi()">Test connection</button></div>
+<pre id="apiOut" hidden></pre></section>
 <section class="card"><h2>Health &amp; update</h2><div id="upd" class="mut">Loading…</div>
 <p><button onclick="checkUpdate()">Check for update</button></p><pre id="updOut" hidden></pre></section>
 <section class="card"><h2>Translation test</h2>
@@ -338,13 +455,13 @@ DASH = """<header><b>ShopWorker Panel</b><span id="ver" class="mut" style="color
 <button onclick="loadLogs()">Load logs</button></div><pre id="lout" hidden></pre></section>
 <section class="card wide"><h2>Configuration <span class="mut">(masked)</span></h2><div id="cfg" class="mut">Loading…</div></section>
 </main><script>
-const CSRF="__CSRF__";
+const CSRF="__CSRF__";const BASE="__BASE__";
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=n=>n==null?"—":(n/1073741824).toFixed(2)+" GB";
 const bar=p=>p==null?"—":`<div class="bar"><i style="width:${Math.min(p,100)}%"></i></div>${p}%`;
-async function api(path,body){const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":CSRF},body:JSON.stringify(body)}:{});return[r.status,await r.json().catch(()=>({}))]}
+async function api(path,body){const r=await fetch(BASE+path,body?{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":CSRF},body:JSON.stringify(body)}:{});return[r.status,await r.json().catch(()=>({}))]}
 function show(id,obj){const e=document.getElementById(id);e.hidden=false;e.textContent=typeof obj==="string"?obj:JSON.stringify(obj,null,2)}
-async function load(){const[c,s]=await api("/api/status");if(c!==200){location.href="/login";return}
+async function load(){const[c,s]=await api("/api/status");if(c!==200){location.href=BASE+"/login";return}
 document.getElementById("ver").textContent="v"+s.version+" · stateless worker";
 const y=s.system;document.getElementById("sys").innerHTML=
 `<table><tr><td>CPU (${y.cpuCount??"—"} cores)</td><td>${bar(y.cpuPercent)}</td></tr>
@@ -362,6 +479,11 @@ const u=s.supplier;document.getElementById("sup").innerHTML=
 <tr><td>Daily budget</td><td>${u.dailyBudget??esc(u.budgetNote)}</td></tr>
 <tr><td>Usage today</td><td>${u.usageToday??"—"} (blocked ${u.blocked??"—"}, overflow ${u.overflowCalls??"—"})</td></tr>
 <tr><td>Calls by reason</td><td>${esc(JSON.stringify(u.callsByReason??{}))}</td></tr></table>`;
+document.getElementById("apiEnabled").value=u.enabled?"1":"0";
+document.getElementById("apiParam").value=u.credentialParam||"userid";
+document.getElementById("apiHosts").value=u.allowedHosts||"";
+document.getElementById("apiBudget").value=u.dailyBudget??300;
+document.getElementById("apiOverflow").value=u.overflowPerDay??100;
 document.getElementById("upd").innerHTML=`Version <b>${esc(s.version)}</b> · API ${s.supplier.apiReachable?'<span class="ok">reachable</span>':'<span class="bad">unreachable</span>'}`;
 document.getElementById("cfg").innerHTML="<table>"+Object.entries(s.config).map(([k,v])=>
 `<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join("")+"</table>"}
@@ -370,9 +492,11 @@ async function testTranslate(){const[a,b]=document.getElementById("pair").value.
 const[c,r]=await api("/api/test/translate",{text:document.getElementById("ttext").value,source:a,target:b});show("tout",r)}
 async function testExtract(){const[c,r]=await api("/api/test/extract",{url:document.getElementById("eurl").value});show("eout",r)}
 async function loadLogs(){const s=document.getElementById("lsvc").value,n=document.getElementById("llines").value;
-const r=await fetch(`/api/logs?service=${s}&lines=${n}`);const j=await r.json();
+const r=await fetch(`${BASE}/api/logs?service=${s}&lines=${n}`);const j=await r.json();
 show("lout",j.available?j.lines.join("\\n"):(j.message||j.error||"unavailable"))}
 async function checkUpdate(){const[c,r]=await api("/api/update/check",{});show("updOut",r)}
+async function saveApi(){const[c,r]=await api("/api/supplier/setup",{enabled:document.getElementById("apiEnabled").value,credential:document.getElementById("apiCred").value,credentialParam:document.getElementById("apiParam").value,allowedHosts:document.getElementById("apiHosts").value,dailyBudget:document.getElementById("apiBudget").value,overflow:document.getElementById("apiOverflow").value});show("apiOut",r);document.getElementById("apiCred").value="";load()}
+async function testApi(){const[c,r]=await api("/api/supplier/test",{});show("apiOut",r)}
 load();setInterval(load,30000);
 </script>"""
 
@@ -416,6 +540,24 @@ class Handler(BaseHTTPRequestHandler):
         given = self.headers.get("X-CSRF-Token") or (body or {}).get("csrf", "")
         return bool(s) and hmac.compare_digest(str(given), csrf_token(s))
 
+    def route_path(self):
+        path = urllib.parse.urlparse(self.path).path
+        base = base_path()
+        if base:
+            if path == base:
+                return "/"
+            if path.startswith(base + "/"):
+                return path[len(base):]
+            return None
+        return path
+
+    def client_ip(self):
+        if env("PANEL_TRUST_PROXY") == "1":
+            xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            if xff:
+                return xff[:64]
+        return self.client_address[0]
+
     def read_body(self):
         n = int(self.headers.get("Content-Length") or 0)
         if n > 16384:
@@ -432,13 +574,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_body(303, b"", "text/html", {"Location": to, **(extra or {})})
 
     def do_GET(self):
-        path = urllib.parse.urlparse(self.path).path
+        path = self.route_path()
+        if path is None:
+            return self.send_body(404, {"ok": False, "error": "not found"})
         if path == "/health":
             self.send_body(200, {"ok": True, "service": "panel", "version": version(),
                                  "stateless": True, "configured": bool(panel_secret())})
         elif path in ("/", "/login"):
             if self.authed():
-                self.send_body(200, PAGE.replace("__BODY__", DASH.replace(
+                self.send_body(200, PAGE.replace("__BODY__", DASH.replace("__BASE__", base_path()).replace(
                     "__CSRF__", csrf_token(self.session()))), "text/html")
             elif not panel_secret():
                 self.send_body(503, PAGE.replace("__BODY__",
@@ -446,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
                     "Set PANEL_PASSWORD (or WORKER_TOKEN) in the worker env file, then restart "
                     "the panel service.</p></div>"), "text/html")
             else:
-                self.send_body(200, PAGE.replace("__BODY__", LOGIN.replace("__ERR__", "")), "text/html")
+                self.send_body(200, PAGE.replace("__BODY__", LOGIN.replace("__BASE__", base_path()).replace("__ERR__", "")), "text/html")
         elif path == "/api/status":
             if not self.authed():
                 return self.send_body(401, {"ok": False, "error": "login required"})
@@ -467,35 +611,37 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        path = urllib.parse.urlparse(self.path).path
+        path = self.route_path()
+        if path is None:
+            return self.send_body(404, {"ok": False, "error": "not found"})
         body = self.read_body()
         if body is None:
             return self.send_body(400, {"ok": False, "error": "bad request body"})
         if path == "/login":
-            ip = self.client_address[0]
+            ip = self.client_ip()
             now = time.time()
             hits = [t for t in _attempts.get(ip, []) if now - t < 300]
             if len(hits) >= 10:
-                return self.send_body(429, PAGE.replace("__BODY__", LOGIN.replace(
+                return self.send_body(429, PAGE.replace("__BODY__", LOGIN.replace("__BASE__", base_path()).replace(
                     "__ERR__", '<p class="bad">Too many attempts — wait 5 minutes.</p>')), "text/html")
             given = str(body.get("password", ""))
             if panel_secret() and hmac.compare_digest(given, panel_secret()):
                 _attempts.pop(ip, None)
                 secure = "; Secure" if env("PANEL_COOKIE_SECURE") == "1" else ""
-                cookie = (f"sw_session={make_session()}; Path=/; HttpOnly; "
+                cookie = (f"sw_session={make_session()}; Path={base_path() or '/'}; HttpOnly; "
                           f"SameSite=Strict; Max-Age={int(env('PANEL_SESSION_HOURS', '12')) * 3600}{secure}")
-                return self.redirect("/", {"Set-Cookie": cookie})
+                return self.redirect(panel_url("/"), {"Set-Cookie": cookie})
             hits.append(now)
             _attempts[ip] = hits
-            return self.send_body(401, PAGE.replace("__BODY__", LOGIN.replace(
+            return self.send_body(401, PAGE.replace("__BODY__", LOGIN.replace("__BASE__", base_path()).replace(
                 "__ERR__", '<p class="bad">Wrong password.</p>')), "text/html")
         if not self.authed():
             return self.send_body(401, {"ok": False, "error": "login required"})
         if not self.csrf_ok(body):
             return self.send_body(403, {"ok": False, "error": "bad CSRF token"})
         if path == "/logout":
-            return self.redirect("/login", {"Set-Cookie":
-                "sw_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
+            return self.redirect(panel_url("/login"), {"Set-Cookie":
+                f"sw_session=; Path={base_path() or '/'}; HttpOnly; SameSite=Strict; Max-Age=0"})
         if path == "/api/services/restart":
             code, obj = restart_service(str(body.get("service", "")))
             return self.send_body(code, obj)
@@ -527,6 +673,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_body(200, keep or {"ok": False, "errorCode": "timeout"})
         if path == "/api/update/check":
             return self.send_body(200, update_check())
+        if path == "/api/supplier/setup":
+            code, obj = save_supplier_setup(body)
+            return self.send_body(code, obj)
+        if path == "/api/supplier/test":
+            st = supplier_status()
+            return self.send_body(200, {"ok": bool(st["apiReachable"]),
+                "apiReachable": st["apiReachable"], "enabled": st["enabled"],
+                "credentialConfigured": st["credentialConfigured"],
+                "hostsConfigured": st["hostsConfigured"],
+                "usageToday": st["usageToday"],
+                "note": "proxy health only — no supplier call spent"})
         return self.send_body(404, {"ok": False, "error": "not found"})
 
 
