@@ -428,6 +428,8 @@ def save_main_setup(body):
         save_env_updates(updates)
     except Exception as e:
         return 500, {"ok": False, "error": redact(str(e))[:200]}
+    if token:
+        restart_service("translate"); restart_service("api")
     return 200, {"ok": True, "saved": True, "mainUrl": url, "mainSshHost": ssh,
                  "tokenConfigured": bool(env("WORKER_TOKEN")),
                  "note": "put the same worker token in main server admin; "
