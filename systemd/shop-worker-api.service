@@ -1,0 +1,16 @@
+[Unit]
+Description=ShopWorker API: link extractor + optional supplier proxy (localhost, stateless)
+After=network.target
+[Service]
+User=shopworker
+Group=shopworker
+WorkingDirectory=/opt/shop-worker/src
+EnvironmentFile=-/etc/shop-worker/worker.env
+ExecStart=/usr/bin/python3 /opt/shop-worker/src/supplier_proxy.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+.env
+*.env
+!/.env.example
+config.json
+*.key
+*.pem
+__pycache__/
+*.pyc
+.venv/
+venv/
+models/
+packages/
+*.argosmodel
+*.log
+*.zip
+.DS_Store

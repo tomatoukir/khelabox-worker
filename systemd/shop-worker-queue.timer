@@ -1,0 +1,8 @@
+[Unit]
+Description=Run ShopWorker translation queue every 3 minutes
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=3min
+Persistent=false
+[Install]
+WantedBy=timers.target

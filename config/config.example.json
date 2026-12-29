@@ -1,0 +1,8 @@
+{
+  "_comment": "Template only, NO real values. Prefer env vars (see .env.example). If used, install as /etc/shop-worker/config.json mode 600.",
+  "token": "<WORKER_TOKEN>",
+  "supplierCredentialParam": "userid",
+  "supplierCredential": "<buyer own supplier credential>",
+  "supplierAllowedHosts": ["api.example-supplier.com"],
+  "supplierReasonHosts": {"keyword-search": ["api.example-supplier.com"]}
+}

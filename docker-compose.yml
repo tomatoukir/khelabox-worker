@@ -1,0 +1,18 @@
+# Optional Docker deployment. Ports bind localhost only: reach the
+# worker through an SSH tunnel / private network, never expose publicly.
+services:
+  shop-worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WORKER_BIND: "0.0.0.0"   # inside container; host binding below is localhost
+      PANEL_BIND: "0.0.0.0"    # inside container; host binding below is localhost
+    ports:
+      - "127.0.0.1:5002:5002"
+      - "127.0.0.1:8788:8788"
+      - "127.0.0.1:8790:8790"
+    volumes:
+      - models:/opt/shop-worker/packages
+volumes:
+  models:

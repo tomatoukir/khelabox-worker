@@ -1,0 +1,19 @@
+[Unit]
+Description=ShopWorker worker panel (localhost, stateless)
+After=network.target shop-worker-translate.service shop-worker-api.service
+[Service]
+Type=simple
+User=shopworker
+Group=shopworker
+WorkingDirectory=/opt/shop-worker
+EnvironmentFile=-/etc/shop-worker/worker.env
+ExecStart=/usr/bin/python3 /opt/shop-worker/src/panel.py
+Restart=always
+RestartSec=5
+# NoNewPrivileges must stay off: panel restarts own units via scoped sudoers rule
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/shop-worker
+[Install]
+WantedBy=multi-user.target
