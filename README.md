@@ -69,7 +69,7 @@ private network — never expose the ports publicly.
 ## One-command install
 
 ```bash
-git clone <your-repo-url> shop-worker && cd shop-worker
+git clone https://github.com/tomatoukir/khelabox-worker.git && cd khelabox-worker
 sudo bash install.sh
 ```
 
