@@ -33,7 +33,8 @@ try:
     r = ep.extract_product(URL, browser_fallback=True)
     assert r["ok"] and r["captureMethod"] == "skybuybd-api", r
     assert r["offerId"] == "1095681022364", r
-    assert r["imageUrl"].endswith("O1CN01abc_!!123-0-cib.jpg"), r
+    assert r["imageUrl"].endswith("O1CN01def_!!123-0-cib.jpg"), r  # middle of 2
+    assert len(r["images"]) == 2, r
     assert r["image"] == r["imageUrl"], r
     assert calls == [("https", "api.skybuybd.com", 443,
                       "/v1/customer/description/abb-1095681022364")], calls

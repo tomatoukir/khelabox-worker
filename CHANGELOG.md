@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1
+- skybuybd: description images are detail art (factory promos first,
+  product photos middle, size charts last); `imageUrl` now picks the
+  middle image and all images return as `images` for main-site retry.
+  First-image search matched junk (verified 2026-12-29).
+
 ## 1.6.0
 - **skybuybd API extractor**: skybuybd.com product pages are
   Cloudflare-challenged from datacenter IPs (Patchright/Chrome and

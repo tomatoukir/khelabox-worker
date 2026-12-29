@@ -601,21 +601,26 @@ def _skybuybd_extract(url, base, deadline):
         parser.feed(desc)
     except Exception:
         return None
-    image_url = ""
+    images = []
     for img in parser.imgs:
         src = (img.get("src") or "").strip()
-        if "alicdn.com" not in src.lower():
+        if "alicdn.com" not in src.lower() or src in images:
             continue
-        image_url = _valid_image_url(src, url, deadline)
-        if image_url:
-            break
-    if not image_url:
+        valid = _valid_image_url(src, url, deadline)
+        if valid:
+            images.append(valid)
+    if not images:
         return None
-    # No title from this API: main site resolves it from offerId via
-    # its 1688 API, or image-searches imageUrl.
+    # Description images are detail-page art: factory promos first,
+    # product photos in the middle, size charts last (verified
+    # 2026-12-29: image 0 was a factory banner and image-search
+    # matched junk; the middle image was the product). Pick the
+    # middle as imageUrl and return all as images so the main site
+    # can retry others. Best path remains offerId -> 1688 API.
+    image_url = images[len(images) // 2]
     return {**base, "ok": True, "title": base.get("slugTitle", ""),
-            "imageUrl": image_url, "offerId": offer_id,
-            "captureMethod": "skybuybd-api"}
+            "imageUrl": image_url, "images": images,
+            "offerId": offer_id, "captureMethod": "skybuybd-api"}
 
 
 # ------------------------------------------------------------ public API
