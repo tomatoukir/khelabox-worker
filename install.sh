@@ -164,7 +164,7 @@ if [ ! -f "$ETC/worker.env" ]; then
   fi
 fi
 run chown -R shopworker:shopworker "$APP"
-run chmod 700 "$ETC"; run chmod 600 "$ETC/worker.env"
+run chgrp shopworker "$ETC" "$ETC/worker.env"; run chmod 770 "$ETC"; run chmod 660 "$ETC/worker.env"
 # Panel service restart: allow ONLY restarting ShopWorker's own units.
 if [ "$DRY" = 0 ]; then
   cat > /etc/sudoers.d/shop-worker-panel <<'SUDOERS'

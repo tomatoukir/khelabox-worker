@@ -14,6 +14,7 @@ RestartSec=5
 NoNewPrivileges=false
 PrivateTmp=true
 ProtectSystem=strict
+ReadWritePaths=/etc/shop-worker
 ReadOnlyPaths=/opt/shop-worker
 [Install]
 WantedBy=multi-user.target
