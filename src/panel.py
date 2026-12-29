@@ -464,35 +464,133 @@ def csrf_token(session):
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ShopWorker Panel</title><style>
-:root{--bg:#f4f6f8;--card:#fff;--ink:#17202a;--mut:#64748b;--acc:#0f766e;--bad:#b91c1c;--line:#e2e8f0}
-*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-header{background:#0b2530;color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-header b{font-size:18px}main{max-width:1080px;margin:18px auto;padding:0 14px;display:grid;gap:14px;
-grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
-.card h2{margin:0 0 10px;font-size:16px}.wide{grid-column:1/-1}
-.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
-table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-.mut{color:var(--mut)}.ok{color:var(--acc);font-weight:600}.bad{color:var(--bad);font-weight:600}
-button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
-button.ghost{background:#e2e8f0;color:var(--ink)}input,select,textarea{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;margin:4px 0 10px}
-pre{background:#0b2530;color:#d7f0ea;padding:12px;border-radius:8px;overflow:auto;max-height:320px;white-space:pre-wrap;word-break:break-word}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.login{max-width:380px;margin:12vh auto}
+:root{--bg:#eef3f1;--card:#fff;--ink:#12211b;--mut:#5b6f66;--acc:#059669;--accd:#064e3b;
+--side:#052e22;--side2:#07392a;--org:#ea580c;--bad:#b91c1c;--line:#dce6e0;--soft:#e7f4ee;
+--shadow:0 1px 2px rgba(6,40,28,.06),0 8px 24px -12px rgba(6,40,28,.18);--r:14px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--accd)}:focus-visible{outline:3px solid #f59e0b;outline-offset:2px;border-radius:6px}
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+aside{background:linear-gradient(180deg,var(--side),var(--side2));color:#d9efe4;padding:20px 14px;
+position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:18px}
+.logo{display:flex;gap:10px;align-items:center;padding:2px 6px}
+.tile{width:40px;height:40px;border-radius:11px;background:var(--acc);position:relative;flex:none;
+display:grid;place-items:center;color:#fff;font-weight:800;font-size:20px}
+.tile i{position:absolute;right:-3px;top:-3px;width:12px;height:12px;border-radius:50%;background:var(--org);border:2px solid var(--side)}
+.logo b{color:#fff;font-size:17px;letter-spacing:.2px;display:block;line-height:1.15}
+.logo span{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#8fc7ae}
+nav{display:grid;gap:2px}nav a{color:#c9e6d8;text-decoration:none;padding:10px 12px;border-radius:9px;
+display:flex;gap:10px;align-items:center;font-weight:550;min-height:44px}
+nav a:hover{background:rgba(255,255,255,.08);color:#fff}
+nav a svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sidefoot{margin-top:auto;font-size:12.5px;color:#8fc7ae;padding:10px 12px;border-top:1px solid rgba(255,255,255,.12)}
+.wrap{min-width:0;display:flex;flex-direction:column}
+header{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);
+border-bottom:1px solid var(--line);padding:12px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header h1{font-size:19px;margin:0}header .sub{color:var(--mut);font-size:13px}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:99px;font-size:13px;font-weight:650;background:var(--soft);color:var(--accd)}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--acc)}
+.pill.off{background:#fdecec;color:var(--bad)}.pill.off i{background:var(--bad)}
+header form{margin-left:auto}
+main{padding:20px 22px 34px;display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr));max-width:1440px;width:100%;margin:0 auto}
+.stats{grid-column:1/-1;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow)}
+.stat .lab{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.stat .big{font-size:27px;font-weight:780;line-height:1.2;margin:4px 0 2px}
+.stat .det{color:var(--mut);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:var(--shadow);grid-column:span 6;min-width:0}
+.card.wide{grid-column:1/-1}.card h2{margin:0 0 4px;font-size:16.5px}
+.card .hint{color:var(--mut);font-size:13.5px;margin:0 0 12px}
+.bar{height:8px;background:#e3ede8;border-radius:99px;overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),#10b981);border-radius:99px;transition:width .5s ease}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;word-break:break-word}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+tr:last-child td{border-bottom:0}
+.mut{color:var(--mut)}.ok{color:var(--acc);font-weight:650}.bad{color:var(--bad);font-weight:650}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:12.5px;font-weight:700;background:var(--soft);color:var(--accd)}
+.badge i{width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.badge.off{background:#fdecec;color:var(--bad)}.badge.off i{background:var(--bad)}
+button{background:var(--acc);color:#fff;border:0;border-radius:9px;padding:10px 16px;cursor:pointer;
+font:600 14.5px system-ui,sans-serif;min-height:44px;transition:background .15s,transform .15s}
+button:hover{background:#047857}button:active{transform:translateY(1px)}
+button.ghost{background:#edf3f0;color:var(--accd)}button.ghost:hover{background:#ddebe3}
+button.org{background:var(--org)}button.org:hover{background:#c2410c}
+label{display:block;font-weight:600;font-size:13.5px;margin:10px 0 0}
+input,select,textarea{width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:9px;
+margin:5px 0 2px;font:15px system-ui,sans-serif;background:#fbfdfc;color:var(--ink);min-height:44px}
+input:focus,select:focus,textarea:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px rgba(5,150,105,.18)}
+pre{background:#06231a;color:#c9f2df;padding:14px;border-radius:10px;overflow:auto;max-height:340px;
+white-space:pre-wrap;word-break:break-word;font:13px/1.55 ui-monospace,Consolas,monospace}
+code{font:13px ui-monospace,Consolas,monospace;background:#eef5f1;padding:1px 5px;border-radius:5px;word-break:break-all}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:12px}.row>*{flex:1;min-width:140px}
+.tablewrap{overflow-x:auto}
+.loginwrap{min-height:100vh;display:grid;place-items:center;padding:18px;
+background:radial-gradient(900px 500px at 20% -10%,#0a5c40,transparent),linear-gradient(160deg,var(--side),#0a3d2c)}
+.login{width:min(400px,100%);background:#fff;border-radius:18px;padding:30px;box-shadow:0 24px 60px -20px rgba(0,0,0,.5)}
+.login h2{margin:14px 0 4px;font-size:22px}.login button{width:100%;margin-top:16px}
+@media(max-width:1020px){.card{grid-column:1/-1}}
+@media(max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}
+aside{position:static;height:auto;padding:14px;min-width:0;overflow:hidden}
+nav{display:flex;overflow-x:auto;padding-bottom:4px;max-width:100%}nav a{white-space:nowrap}
+.sidefoot{display:none}main{padding:16px 14px 28px}header{padding:12px 14px}
+header h1{font-size:17px}.pill{order:3}header form{margin-left:auto}
+.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stat .big{font-size:22px}.card{padding:16px}
+td,th{padding:8px 3px}button{padding:9px 12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style></head><body>__BODY__</body></html>"""
 
-LOGIN = """<div class="card login"><h2>ShopWorker Panel</h2>
-<p class="mut">Worker admin — localhost / SSH tunnel only.</p>__ERR__
+LOGIN = """<div class="loginwrap"><div class="login">
+<div class="logo"><div class="tile">S<i></i></div><div><b style="color:#12211b">ShopWorker</b>
+<span style="color:#5b6f66">Worker Panel</span></div></div>
+<h2>Welcome back</h2><p class="mut">Sign in to manage this worker server.</p>__ERR__
 <form method="post" action="__BASE__/login"><label>Panel password
 <input type="password" name="password" autocomplete="current-password" required autofocus></label>
-<button style="width:100%">Log in</button></form></div>"""
+<button>Log in</button></form></div></div>"""
 
-DASH = """<header><b>ShopWorker Panel</b><span id="ver" class="mut" style="color:#bcd"></span>
+NAVICON = {
+ "grid": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+ "svc": '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
+ "key": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4.5"/><path d="M11.5 11.5 20 3M16 7l3 3"/></svg>',
+ "link": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+ "tool": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18v3h3l5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"/></svg>',
+ "doc": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>',
+ "log": '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+ "cfg": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>',
+}
+
+DASH = """<div class="shell">
+<aside>
+<div class="logo"><div class="tile">S<i></i></div><div><b>ShopWorker</b><span>Worker Panel</span></div></div>
+<nav aria-label="Panel sections">
+<a href="#overview">__I_GRID__Overview</a>
+<a href="#services">__I_SVC__Services</a>
+<a href="#apisetup">__I_KEY__API Setup</a>
+<a href="#mainconn">__I_LINK__Main Connection</a>
+<a href="#tools">__I_TOOL__Tools</a>
+<a href="#apidocs">__I_DOC__API Documentation</a>
+<a href="#logs">__I_LOG__Logs</a>
+<a href="#config">__I_CFG__Configuration</a>
+</nav>
+<div class="sidefoot">Stateless worker<br>Data lives on main server</div>
+</aside>
+<div class="wrap">
+<header><div><h1>Worker Dashboard</h1><div class="sub" id="ver">Loading…</div></div>
+<span class="pill" id="topStatus"><i></i>Checking…</span>
 <form method="post" action="__BASE__/logout"><input type="hidden" name="csrf" value="__CSRF__">
-<button class="ghost">Log out</button></form></header><main>
-<section class="card"><h2>System</h2><div id="sys" class="mut">Loading…</div></section>
-<section class="card"><h2>Services</h2><div id="svc" class="mut">Loading…</div></section>
-<section class="card"><h2>Supplier proxy</h2><div id="sup" class="mut">Loading…</div></section>
-<section class="card"><h2>1688 / Supplier API Setup</h2>
+<button class="ghost">Log out</button></form></header>
+<main>
+<div class="stats" id="overview">
+<div class="stat"><div class="lab">CPU</div><div class="big" id="stCpu">—</div><div class="bar"><i id="stCpuBar" style="width:0%"></i></div><div class="det" id="stCpuDet">—</div></div>
+<div class="stat"><div class="lab">Memory</div><div class="big" id="stRam">—</div><div class="bar"><i id="stRamBar" style="width:0%"></i></div><div class="det" id="stRamDet">—</div></div>
+<div class="stat"><div class="lab">Disk</div><div class="big" id="stDisk">—</div><div class="bar"><i id="stDiskBar" style="width:0%"></i></div><div class="det" id="stDiskDet">—</div></div>
+<div class="stat"><div class="lab">Uptime</div><div class="big" id="stUp">—</div><div class="det" id="stLoad">Load —</div></div>
+<div class="stat"><div class="lab">Supplier API today</div><div class="big" id="stApi">—</div><div class="bar"><i id="stApiBar" style="width:0%"></i></div><div class="det" id="stApiDet">—</div></div>
+</div>
+<section class="card" id="services"><h2>Services</h2><p class="hint">Translation, API proxy, queue and panel processes.</p><div id="svc" class="mut">Loading…</div></section>
+<section class="card"><h2>Supplier Proxy</h2><p class="hint">Budget, usage and credential status.</p><div id="sup" class="mut">Loading…</div></section>
+<section class="card" id="apisetup"><h2>1688 / Supplier API Setup</h2>
+<p class="hint">Credential is write-only and masked. Leave blank to keep the saved value.</p>
 <label>Enable supplier API <select id="apiEnabled"><option value="1">Enabled</option><option value="0">Disabled</option></select></label>
 <label>API userid / credential <input id="apiCred" type="password" placeholder="•••• configured — leave blank to keep" autocomplete="off"></label>
 <label>Credential parameter <input id="apiParam" value="userid"></label>
@@ -502,82 +600,97 @@ DASH = """<header><b>ShopWorker Panel</b><span id="ver" class="mut" style="color
 <div class="row"><button onclick="saveApi()">Save API setup</button>
 <button class="ghost" onclick="testApi()">Test connection</button></div>
 <pre id="apiOut" hidden></pre></section>
-<section class="card"><h2>Main Server Connection</h2>
+<section class="card" id="mainconn"><h2>Main Server Connection</h2>
+<p class="hint">Main server connects by SSH tunnel / private link using the worker token. Get the token from main Admin → API Settings → Worker server → Show worker token.</p>
 <label>Main website URL <input id="mainUrl" placeholder="https://your-shop.com"></label>
 <label>Worker token (shared with main server) <input id="mainToken" type="password" placeholder="•••• configured — leave blank to keep" autocomplete="off"></label>
 <label>Main server SSH host (for tunnel) <input id="mainSsh" placeholder="main-server-ip"></label>
 <div class="row"><button onclick="saveMain()">Save connection</button>
 <button class="ghost" onclick="testMain()">Test connection</button></div>
-<p class="mut">Main server connects to this worker by SSH tunnel / private link using the worker token. Save same token in main server admin.</p>
 <pre id="mainOut" hidden></pre></section>
-<section class="card"><h2>Health &amp; update</h2><div id="upd" class="mut">Loading…</div>
-<p><button onclick="checkUpdate()">Check for update</button></p><pre id="updOut" hidden></pre></section>
-<section class="card"><h2>Translation test</h2>
-<div class="row"><select id="pair"><option value="zh-en">Chinese → English</option>
+<section class="card" id="tools"><h2>Translation Test</h2>
+<p class="hint">Batch of 10 recommended for product titles.</p>
+<label>Language pair <select id="pair"><option value="zh-en">Chinese → English</option>
 <option value="en-bn">English → Bangla</option><option value="en-zh">English → Chinese</option>
-<option value="bn-en">Bangla → English</option></select></div>
-<textarea id="ttext" rows="3" maxlength="500" placeholder="Text to translate"></textarea>
-<button onclick="testTranslate()">Translate</button><pre id="tout" hidden></pre></section>
-<section class="card"><h2>External link extractor test</h2>
-<input id="eurl" type="url" placeholder="https://shop.example/product/1">
-<button onclick="testExtract()">Extract photo / title</button><pre id="eout" hidden></pre></section>
-<section class="card wide"><h2>API Documentation</h2>
-<p class="mut">Main server calls worker services with header <code>X-Worker-Token: &lt;worker token&gt;</code>. Get token: main Admin → API Settings → Worker server → Show worker token.</p>
-<table>
+<option value="bn-en">Bangla → English</option></select></label>
+<label>Text <textarea id="ttext" rows="3" maxlength="500" placeholder="Text to translate"></textarea></label>
+<div class="row"><button onclick="testTranslate()">Translate</button></div><pre id="tout" hidden></pre></section>
+<section class="card"><h2>External Link Extractor</h2>
+<p class="hint">Paste another shop product link to extract its photo and title.</p>
+<label>Product URL <input id="eurl" type="url" placeholder="https://shop.example/product/1"></label>
+<div class="row"><button class="org" onclick="testExtract()">Extract photo / title</button></div><pre id="eout" hidden></pre>
+<h2 style="margin-top:22px">Health &amp; Update</h2><div id="upd" class="mut">Loading…</div>
+<div class="row"><button class="ghost" onclick="checkUpdate()">Check for update</button></div><pre id="updOut" hidden></pre></section>
+<section class="card wide" id="apidocs"><h2>API Documentation</h2>
+<p class="hint">Main server calls worker services with header <code>X-Worker-Token: &lt;worker token&gt;</code>.</p>
+<div class="tablewrap"><table>
 <tr><th>Service</th><th>Endpoint</th><th>Method / Body</th><th>Response</th></tr>
 <tr><td>Translation health</td><td><code>http://127.0.0.1:5002/health</code></td><td>GET</td><td><code>{ok:true}</code></td></tr>
-<tr><td>Translate batch</td><td><code>http://127.0.0.1:5002/translate</code></td><td>POST <code>{q:["玩具"],source:"zh",target:"en"}</code> · pairs zh-en, en-bn, en-zh, bn-en · batch 10 recommended</td><td><code>{translatedText:["Toy"]}</code></td></tr>
+<tr><td>Translate batch</td><td><code>http://127.0.0.1:5002/translate</code></td><td>POST <code>{q:["玩具"],source:"zh",target:"en"}</code> · pairs zh-en, en-bn, en-zh, bn-en</td><td><code>{translatedText:["Toy"]}</code></td></tr>
 <tr><td>Worker API health</td><td><code>http://127.0.0.1:8788/health</code></td><td>GET</td><td>usage today, calls by reason, blocked, overflow</td></tr>
-<tr><td>External link extract</td><td><code>http://127.0.0.1:8788/extract-product</code></td><td>POST <code>{url:"https://shop.example/product/1"}</code></td><td><code>{ok,image,title,slugTitle}</code> or errorCode blocked/timeout/invalid</td></tr>
-<tr><td>Supplier proxy</td><td><code>http://127.0.0.1:8788/proxy</code></td><td>POST supplier request + reason; credential added server-side, budget/search-priority enforced</td><td>supplier JSON; 403 disabled/host, 429 budget</td></tr>
+<tr><td>External link extract</td><td><code>http://127.0.0.1:8788/extract-product</code></td><td>POST <code>{url:"https://shop.example/product/1"}</code></td><td><code>{ok,image,title,slugTitle}</code> or errorCode</td></tr>
+<tr><td>Supplier proxy</td><td><code>http://127.0.0.1:8788/proxy</code></td><td>POST supplier request + reason; credential added server-side</td><td>supplier JSON; 403 disabled, 429 budget</td></tr>
 <tr><td>Panel health</td><td><code>http://&lt;worker-ip&gt;:8790/health</code></td><td>GET, no login</td><td><code>{ok,service:"panel",version}</code></td></tr>
-</table>
-<p class="mut">Connection: main server opens SSH tunnel to worker ports 5002/8788 (localhost only), panel 8790 direct IP. Errors: 401 wrong/missing token, 403 supplier disabled or host not allowed, 429 budget/rate limit, 502 service down. Worker is stateless — main server caches all results.</p>
+</table></div>
+<p class="hint" style="margin-top:12px">Errors: 401 wrong/missing token · 403 supplier disabled or host not allowed · 429 budget/rate limit · 502 service down. Worker is stateless — main server caches all results.</p>
 <pre>curl -X POST http://127.0.0.1:5002/translate \
   -H "X-Worker-Token: &lt;token&gt;" -H "Content-Type: application/json" \
   -d '{"q":["儿童玩具"],"source":"zh","target":"en"}'</pre></section>
-<section class="card wide"><h2>Logs <span class="mut">(bounded, redacted)</span></h2>
-<div class="row"><select id="lsvc"><option value="translate">Translation</option>
+<section class="card wide" id="logs"><h2>Logs</h2><p class="hint">Bounded and redacted — secrets never shown.</p>
+<div class="row"><label>Service <select id="lsvc"><option value="translate">Translation</option>
 <option value="api">API / extractor / supplier</option><option value="queue">Queue timer</option>
-<option value="panel">Panel</option></select>
-<select id="llines"><option>50</option><option selected>100</option><option>200</option></select>
+<option value="panel">Panel</option></select></label>
+<label>Lines <select id="llines"><option>50</option><option selected>100</option><option>200</option></select></label>
 <button onclick="loadLogs()">Load logs</button></div><pre id="lout" hidden></pre></section>
-<section class="card wide"><h2>Configuration <span class="mut">(masked)</span></h2><div id="cfg" class="mut">Loading…</div></section>
-</main><script>
+<section class="card wide" id="config"><h2>Configuration</h2><p class="hint">Masked — secret values are never displayed.</p><div id="cfg" class="mut">Loading…</div></section>
+</main></div></div><script>
 const CSRF="__CSRF__";const BASE="__BASE__";
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=n=>n==null?"—":(n/1073741824).toFixed(2)+" GB";
-const bar=p=>p==null?"—":`<div class="bar"><i style="width:${Math.min(p,100)}%"></i></div>${p}%`;
+const pct=p=>p==null?"—":p+"%";
 async function api(path,body){const r=await fetch(BASE+path,body?{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":CSRF},body:JSON.stringify(body)}:{});return[r.status,await r.json().catch(()=>({}))]}
 function show(id,obj){const e=document.getElementById(id);e.hidden=false;e.textContent=typeof obj==="string"?obj:JSON.stringify(obj,null,2)}
+function setStat(id,barId,detId,val,p,det){document.getElementById(id).textContent=val;
+if(barId)document.getElementById(barId).style.width=(p==null?0:Math.min(p,100))+"%";
+if(detId)document.getElementById(detId).textContent=det}
 async function load(){const[c,s]=await api("/api/status");if(c!==200){location.href=BASE+"/login";return}
-document.getElementById("ver").textContent="v"+s.version+" · stateless worker";
-const y=s.system;document.getElementById("sys").innerHTML=
-`<table><tr><td>CPU (${y.cpuCount??"—"} cores)</td><td>${bar(y.cpuPercent)}</td></tr>
-<tr><td>Load</td><td>${esc(y.load.join(" / ")||"—")}</td></tr>
-<tr><td>RAM</td><td>${bar(y.memory.percent)}<br>${fmt(y.memory.used)} / ${fmt(y.memory.total)}</td></tr>
-<tr><td>Disk</td><td>${bar(y.disk.percent)}<br>${fmt(y.disk.used)} / ${fmt(y.disk.total)}</td></tr>
-<tr><td>Uptime</td><td>${y.uptimeSeconds==null?"—":Math.floor(y.uptimeSeconds/86400)+"d "+Math.floor(y.uptimeSeconds%86400/3600)+"h "+Math.floor(y.uptimeSeconds%3600/60)+"m"}</td></tr></table>`;
+document.getElementById("ver").textContent="Version "+s.version+" · stateless worker · auto-refresh 30s";
+const y=s.system,u=s.supplier;
+setStat("stCpu","stCpuBar","stCpuDet",pct(y.cpuPercent),y.cpuPercent,(y.cpuCount??"—")+" cores");
+setStat("stRam","stRamBar","stRamDet",pct(y.memory.percent),y.memory.percent,fmt(y.memory.used)+" / "+fmt(y.memory.total));
+setStat("stDisk","stDiskBar","stDiskDet",pct(y.disk.percent),y.disk.percent,fmt(y.disk.used)+" / "+fmt(y.disk.total));
+document.getElementById("stUp").textContent=y.uptimeSeconds==null?"—":
+Math.floor(y.uptimeSeconds/86400)+"d "+Math.floor(y.uptimeSeconds%86400/3600)+"h "+Math.floor(y.uptimeSeconds%3600/60)+"m";
+document.getElementById("stLoad").textContent="Load "+(y.load.join(" / ")||"—");
+const apiPct=u.dailyBudget&&u.usageToday!=null?Math.round(100*u.usageToday/u.dailyBudget):null;
+setStat("stApi","stApiBar","stApiDet",(u.usageToday??"—")+"",apiPct,
+"of "+(u.dailyBudget??"—")+" budget · blocked "+(u.blocked??"—")+" · overflow "+(u.overflowCalls??"—"));
+const allActive=s.services.every(v=>v.state==="active");
+const top=document.getElementById("topStatus");
+top.className="pill"+(allActive&&u.apiReachable?"":" off");
+top.innerHTML="<i></i>"+(allActive&&u.apiReachable?"All systems online":"Attention needed");
 document.getElementById("svc").innerHTML="<table>"+s.services.map(v=>
-`<tr><td>${esc(v.label)}<br><span class="mut">${esc(v.unit)} · ${esc(v.source)}</span></td>
-<td class="${v.state==="active"?"ok":"bad"}">${esc(v.state)}</td>
-<td><button class="ghost" onclick="restartSvc('${v.key}')">Restart</button></td></tr>`).join("")+"</table>";
-const u=s.supplier;document.getElementById("sup").innerHTML=
-`<table><tr><td>Status</td><td class="${u.enabled?"ok":"bad"}">${u.enabled?"enabled":"disabled / not configured"}</td></tr>
-<tr><td>Hosts / credential</td><td>${u.hostsConfigured} host(s) · credential ${u.credentialConfigured?"•••• configured":"not set"}</td></tr>
+`<tr><td><b>${esc(v.label)}</b><br><span class="mut">${esc(v.unit)}</span></td>
+<td><span class="badge${v.state==="active"?"":" off"}"><i></i>${esc(v.state)}</span></td>
+<td style="text-align:right"><button class="ghost" onclick="restartSvc('${v.key}')">Restart</button></td></tr>`).join("")+"</table>";
+document.getElementById("sup").innerHTML=
+`<table><tr><td>Status</td><td><span class="badge${u.enabled?"":" off"}"><i></i>${u.enabled?"enabled":"disabled"}</span></td></tr>
+<tr><td>Hosts / credential</td><td>${u.hostsConfigured} host(s) · ${u.credentialConfigured?"•••• configured":"not set"}</td></tr>
 <tr><td>Daily budget</td><td>${u.dailyBudget??esc(u.budgetNote)}</td></tr>
-<tr><td>Usage today</td><td>${u.usageToday??"—"} (blocked ${u.blocked??"—"}, overflow ${u.overflowCalls??"—"})</td></tr>
-<tr><td>Calls by reason</td><td>${esc(JSON.stringify(u.callsByReason??{}))}</td></tr></table>`;
+<tr><td>Usage today</td><td>${u.usageToday??"—"} calls · blocked ${u.blocked??"—"} · overflow ${u.overflowCalls??"—"}</td></tr>
+<tr><td>Calls by reason</td><td>${esc(Object.entries(u.callsByReason??{}).map(([k,n])=>k+": "+n).join(" · ")||"—")}</td></tr></table>`;
+if(document.activeElement.id!=="apiHosts"){
 document.getElementById("apiEnabled").value=u.enabled?"1":"0";
 document.getElementById("apiParam").value=u.credentialParam||"userid";
 document.getElementById("apiHosts").value=u.allowedHosts||"";
 document.getElementById("apiBudget").value=u.dailyBudget??300;
-document.getElementById("apiOverflow").value=u.overflowPerDay??100;
+document.getElementById("apiOverflow").value=u.overflowPerDay??100;}
+if(document.activeElement.id!=="mainUrl"){
 document.getElementById("mainUrl").value=s.main?.url||"";
-document.getElementById("mainSsh").value=s.main?.sshHost||"";
-document.getElementById("upd").innerHTML=`Version <b>${esc(s.version)}</b> · API ${s.supplier.apiReachable?'<span class="ok">reachable</span>':'<span class="bad">unreachable</span>'}`;
-document.getElementById("cfg").innerHTML="<table>"+Object.entries(s.config).map(([k,v])=>
-`<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join("")+"</table>"}
+document.getElementById("mainSsh").value=s.main?.sshHost||"";}
+document.getElementById("upd").innerHTML=`Version <b>${esc(s.version)}</b> · API ${u.apiReachable?'<span class="ok">reachable</span>':'<span class="bad">unreachable</span>'}`;
+document.getElementById("cfg").innerHTML='<div class="tablewrap"><table>'+Object.entries(s.config).map(([k,v])=>
+`<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join("")+"</table></div>"}
 async function restartSvc(k){if(!confirm("Restart "+k+"?"))return;const[c,r]=await api("/api/services/restart",{service:k});alert(r.ok?"Restarted "+k:(r.error||"Failed"));load()}
 async function testTranslate(){const[a,b]=document.getElementById("pair").value.split("-");
 const[c,r]=await api("/api/test/translate",{text:document.getElementById("ttext").value,source:a,target:b});show("tout",r)}
@@ -592,6 +705,10 @@ async function saveMain(){const[c,r]=await api("/api/main/setup",{mainUrl:docume
 async function testMain(){const[c,r]=await api("/api/main/test",{});show("mainOut",r)}
 load();setInterval(load,30000);
 </script>"""
+
+for _k, _v in NAVICON.items():
+    DASH = DASH.replace("__I_" + _k.upper() + "__", _v)
+
 
 
 class Handler(BaseHTTPRequestHandler):
