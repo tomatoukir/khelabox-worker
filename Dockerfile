@@ -20,7 +20,7 @@ RUN apt-get update -qq && apt-get install -y -qq curl unzip \
         libx11-6 libxcb1 libxext6 libxi6 libxtst6; do \
         picked=""; \
         for alt in $(echo "$spec" | tr '|' ' '); do \
-          if apt-cache policy "$alt" 2>/dev/null | grep -q 'Candidate: [^(]'; then picked="$alt"; break; fi; \
+          if apt-cache policy "$alt" 2>/dev/null | grep 'Candidate: [^(]' >/dev/null; then picked="$alt"; break; fi; \
         done; \
         if [ -n "$picked" ]; then pkgs="$pkgs $picked"; else echo "WARNING: no apt candidate for $spec; skipping" >&2; fi; \
       done; \

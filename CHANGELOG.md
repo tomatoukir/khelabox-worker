@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.2
+- Fix browser-deps apt resolution silently skipping most packages
+  (xvfb, libatk, ...) on Ubuntu 24.04: `grep -q` under `pipefail`
+  SIGPIPEd `apt-cache policy`, so candidate checks spuriously failed
+  and Chromium later died on missing shared libraries
+  (`libatk-1.0.so.0`). Capture failures now also log a safe reason
+  (`[browser-capture] unavailable ...`) and `/health` reports
+  `browserFallback`/`browserEngine`.
+
 ## 1.3.1
 - Fix `install.sh --with-browser` (and Docker `WITH_BROWSER=1`) on
   Ubuntu 24.04+/Debian trixie: Chromium deps renamed with a `t64`
