@@ -371,6 +371,72 @@ def save_supplier_setup(body):
                  "overflow": int(overflow)}
 
 
+def save_env_updates(updates):
+    path = env("PANEL_ENV_FILE", "/etc/shop-worker/worker.env")
+    lines = []
+    if os.path.exists(path):
+        with open(path) as f:
+            lines = f.read().splitlines()
+    seen, out = set(), []
+    for line in lines:
+        k = line.split("=", 1)[0].strip() if "=" in line else ""
+        if k in updates:
+            out.append(f"{k}={updates[k]}"); seen.add(k)
+        else:
+            out.append(line)
+    for k, v in updates.items():
+        if k not in seen:
+            out.append(f"{k}={v}")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("\n".join(out) + "\n")
+    os.chmod(tmp, 0o660)
+    os.replace(tmp, path)
+    for k, v in updates.items():
+        os.environ[k] = v
+
+
+def save_main_setup(body):
+    url = str(body.get("mainUrl", "")).strip().rstrip("/")
+    if url and urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        return 400, {"ok": False, "error": "main URL must start http:// or https://"}
+    ssh = str(body.get("mainSsh", "")).strip()
+    if ssh and not re.fullmatch(r"[A-Za-z0-9.-]{1,120}", ssh):
+        return 400, {"ok": False, "error": "invalid main SSH host"}
+    updates = {"MAIN_SITE_URL": url, "MAIN_SSH_HOST": ssh}
+    token = str(body.get("workerToken", "")).strip()
+    if token:
+        if len(token) < 16 or len(token) > 500 or any(c in token for c in "\r\n "):
+            return 400, {"ok": False, "error": "worker token must be 16+ chars, no spaces"}
+        updates["WORKER_TOKEN"] = token
+    try:
+        save_env_updates(updates)
+    except Exception as e:
+        return 500, {"ok": False, "error": redact(str(e))[:200]}
+    return 200, {"ok": True, "saved": True, "mainUrl": url, "mainSshHost": ssh,
+                 "tokenConfigured": bool(env("WORKER_TOKEN")),
+                 "note": "put the same worker token in main server admin; "
+                         "main connects via SSH tunnel/private link"}
+
+
+def test_main_connection():
+    url = env("MAIN_SITE_URL")
+    if not url:
+        return {"ok": False, "error": "main website URL not set yet"}
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "ShopWorker-panel"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            code = r.status
+    except urllib.error.HTTPError as e:
+        code = e.code
+    except Exception as e:
+        return {"ok": False, "mainUrl": url, "error": redact(str(e))[:200]}
+    return {"ok": code < 500, "mainUrl": url, "httpStatus": code,
+            "tokenConfigured": bool(env("WORKER_TOKEN")),
+            "mainSshHost": env("MAIN_SSH_HOST") or None,
+            "note": "website reachable; tunnel/token verified from main server side"}
+
+
 # ---------- sessions (signed cookie, stateless) ----------
 def _sign(msg):
     key = hashlib.sha256((env("PANEL_SESSION_SECRET") or panel_secret()).encode()).digest()
@@ -436,6 +502,14 @@ DASH = """<header><b>ShopWorker Panel</b><span id="ver" class="mut" style="color
 <div class="row"><button onclick="saveApi()">Save API setup</button>
 <button class="ghost" onclick="testApi()">Test connection</button></div>
 <pre id="apiOut" hidden></pre></section>
+<section class="card"><h2>Main Server Connection</h2>
+<label>Main website URL <input id="mainUrl" placeholder="https://your-shop.com"></label>
+<label>Worker token (shared with main server) <input id="mainToken" type="password" placeholder="•••• configured — leave blank to keep" autocomplete="off"></label>
+<label>Main server SSH host (for tunnel) <input id="mainSsh" placeholder="main-server-ip"></label>
+<div class="row"><button onclick="saveMain()">Save connection</button>
+<button class="ghost" onclick="testMain()">Test connection</button></div>
+<p class="mut">Main server connects to this worker by SSH tunnel / private link using the worker token. Save same token in main server admin.</p>
+<pre id="mainOut" hidden></pre></section>
 <section class="card"><h2>Health &amp; update</h2><div id="upd" class="mut">Loading…</div>
 <p><button onclick="checkUpdate()">Check for update</button></p><pre id="updOut" hidden></pre></section>
 <section class="card"><h2>Translation test</h2>
@@ -484,6 +558,8 @@ document.getElementById("apiParam").value=u.credentialParam||"userid";
 document.getElementById("apiHosts").value=u.allowedHosts||"";
 document.getElementById("apiBudget").value=u.dailyBudget??300;
 document.getElementById("apiOverflow").value=u.overflowPerDay??100;
+document.getElementById("mainUrl").value=s.main?.url||"";
+document.getElementById("mainSsh").value=s.main?.sshHost||"";
 document.getElementById("upd").innerHTML=`Version <b>${esc(s.version)}</b> · API ${s.supplier.apiReachable?'<span class="ok">reachable</span>':'<span class="bad">unreachable</span>'}`;
 document.getElementById("cfg").innerHTML="<table>"+Object.entries(s.config).map(([k,v])=>
 `<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join("")+"</table>"}
@@ -497,6 +573,8 @@ show("lout",j.available?j.lines.join("\\n"):(j.message||j.error||"unavailable"))
 async function checkUpdate(){const[c,r]=await api("/api/update/check",{});show("updOut",r)}
 async function saveApi(){const[c,r]=await api("/api/supplier/setup",{enabled:document.getElementById("apiEnabled").value,credential:document.getElementById("apiCred").value,credentialParam:document.getElementById("apiParam").value,allowedHosts:document.getElementById("apiHosts").value,dailyBudget:document.getElementById("apiBudget").value,overflow:document.getElementById("apiOverflow").value});show("apiOut",r);document.getElementById("apiCred").value="";load()}
 async function testApi(){const[c,r]=await api("/api/supplier/test",{});show("apiOut",r)}
+async function saveMain(){const[c,r]=await api("/api/main/setup",{mainUrl:document.getElementById("mainUrl").value,workerToken:document.getElementById("mainToken").value,mainSsh:document.getElementById("mainSsh").value});show("mainOut",r);document.getElementById("mainToken").value="";load()}
+async function testMain(){const[c,r]=await api("/api/main/test",{});show("mainOut",r)}
 load();setInterval(load,30000);
 </script>"""
 
@@ -596,6 +674,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_body(401, {"ok": False, "error": "login required"})
             self.send_body(200, {"ok": True, "version": version(), "system": system_stats(),
                                  "services": service_status(), "supplier": supplier_status(),
+                                 "main": {"url": env("MAIN_SITE_URL"),
+                                          "sshHost": env("MAIN_SSH_HOST"),
+                                          "tokenConfigured": bool(env("WORKER_TOKEN"))},
                                  "config": masked_config()})
         elif path == "/api/logs":
             if not self.authed():
@@ -676,6 +757,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/supplier/setup":
             code, obj = save_supplier_setup(body)
             return self.send_body(code, obj)
+        if path == "/api/main/setup":
+            code, obj = save_main_setup(body)
+            return self.send_body(code, obj)
+        if path == "/api/main/test":
+            return self.send_body(200, test_main_connection())
         if path == "/api/supplier/test":
             st = supplier_status()
             return self.send_body(200, {"ok": bool(st["apiReachable"]),
