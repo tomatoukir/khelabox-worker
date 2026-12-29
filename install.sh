@@ -3,13 +3,123 @@
 # Idempotent: safe to re-run for updates. Stateless: installs only
 # replaceable programs + public translation models; stores no shop data.
 #   sudo bash install.sh [--dry-run] [--no-firewall] [--skip-models]
+#                        [--panel-email=you@example.com] [--panel-password=...]
+#                        [--non-interactive]
+# Final step (interactive terminal): asks panel admin email, then
+# password (hidden, twice). Blank password = strong one generated.
+# Automation: PANEL_EMAIL / PANEL_PASSWORD env or flags above.
 set -euo pipefail
-DRY=0; FIREWALL=1; MODELS=1
+DRY=0; FIREWALL=1; MODELS=1; NONINTERACTIVE=0; FORCE_PROMPT=0; LOGIN_ONLY=0
+FLAG_EMAIL=""; FLAG_PASSWORD=""
 for a in "$@"; do case "$a" in
   --dry-run) DRY=1;; --no-firewall) FIREWALL=0;; --skip-models) MODELS=0;;
+  --non-interactive) NONINTERACTIVE=1;;
+  --prompt-panel-login) FORCE_PROMPT=1;;
+  --setup-panel-login-only) LOGIN_ONLY=1;;
+  --panel-email=*) FLAG_EMAIL="${a#*=}";;
+  --panel-password=*) FLAG_PASSWORD="${a#*=}";;
   *) echo "unknown option: $a" >&2; exit 2;; esac; done
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP=/opt/shop-worker; ETC=/etc/shop-worker
+APP="${SHOPWORKER_APP_DIR:-/opt/shop-worker}"; ETC="${SHOPWORKER_ETC_DIR:-/etc/shop-worker}"
+ENV_FILE="$ETC/worker.env"
+GENERATED_PANEL_PASSWORD=""; PANEL_LOGIN_EMAIL=""
+
+get_env(){ [ -f "$ENV_FILE" ] && sed -n "s|^$1=||p" "$ENV_FILE" | head -1 || true; }
+set_env(){ # key value -- safe replace/append, file stays mode 600
+  KEY="$1" VAL="$2" ENV_FILE="$ENV_FILE" python3 - <<'PYEOF'
+import os, pathlib
+p = pathlib.Path(os.environ["ENV_FILE"]); p.parent.mkdir(parents=True, exist_ok=True)
+lines = p.read_text().splitlines() if p.exists() else []
+k, v, seen, out = os.environ["KEY"], os.environ["VAL"], False, []
+for line in lines:
+    if line.startswith(k + "="):
+        out.append(f"{k}={v}"); seen = True
+    else:
+        out.append(line)
+if not seen: out.append(f"{k}={v}")
+tmp = str(p) + ".tmp"
+pathlib.Path(tmp).write_text("\n".join(out) + "\n"); os.chmod(tmp, 0o600)
+os.replace(tmp, p)
+PYEOF
+}
+valid_email(){ printf '%s' "$1" | grep -qE '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; }
+gen_password(){ openssl rand -base64 24 2>/dev/null | tr -d '/+=' | cut -c1-24 || head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+
+setup_panel_login(){
+  local email pw pw2 existing_email existing_pw interactive=0
+  existing_email="$(get_env PANEL_EMAIL)"; existing_pw="$(get_env PANEL_PASSWORD)"
+  email="${FLAG_EMAIL:-${PANEL_EMAIL:-$existing_email}}"
+  pw="${FLAG_PASSWORD:-${PANEL_PASSWORD:-}}"
+  if [ "$NONINTERACTIVE" = 0 ] && { [ "$FORCE_PROMPT" = 1 ] || [ -t 0 ]; }; then interactive=1; fi
+  if [ "$DRY" = 1 ]; then
+    echo "[dry-run] final step: ask panel admin email, then password (blank = auto-generate); save PANEL_EMAIL/PANEL_PASSWORD mode 600"
+    PANEL_LOGIN_EMAIL="${email:-admin@example.com}"; return 0
+  fi
+  mkdir -p "$ETC"; [ -f "$ENV_FILE" ] || : > "$ENV_FILE"; chmod 600 "$ENV_FILE"
+  if [ "$interactive" = 1 ]; then
+    echo ""
+    echo "== Final step: worker panel login =="
+    while :; do
+      if [ -n "$email" ]; then printf 'Panel admin email [%s]: ' "$email";
+      else printf 'Panel admin email: '; fi
+      if [ "$FORCE_PROMPT" = 1 ] && [ ! -t 0 ]; then IFS= read -r input || input="";
+      else IFS= read -r input </dev/tty || input=""; fi
+      [ -n "$input" ] && email="$input"
+      if valid_email "$email"; then break; fi
+      echo "Please enter a valid email address." >&2; email=""
+    done
+    if [ -z "$pw" ]; then
+      while :; do
+        if [ -n "$existing_pw" ]; then printf 'Panel password (hidden, blank = keep existing): ';
+        else printf 'Panel password (hidden, blank = auto-generate): '; fi
+        if [ "$FORCE_PROMPT" = 1 ] && [ ! -t 0 ]; then IFS= read -r pw || pw="";
+        else IFS= read -rs pw </dev/tty || pw=""; echo ""; fi
+        if [ -z "$pw" ]; then
+          if [ -n "$existing_pw" ]; then pw="$existing_pw";
+          else pw="$(gen_password)"; GENERATED_PANEL_PASSWORD="$pw"; fi
+          break
+        fi
+        if [ "${#pw}" -lt 8 ]; then echo "Password must be at least 8 characters." >&2; pw=""; continue; fi
+        printf 'Repeat panel password: '
+        if [ "$FORCE_PROMPT" = 1 ] && [ ! -t 0 ]; then IFS= read -r pw2 || pw2="";
+        else IFS= read -rs pw2 </dev/tty || pw2=""; echo ""; fi
+        if [ "$pw" = "$pw2" ]; then break; fi
+        echo "Passwords do not match, try again." >&2; pw=""
+      done
+    fi
+  else
+    if [ -n "$email" ] && ! valid_email "$email"; then
+      echo "Invalid PANEL_EMAIL: $email" >&2; exit 2
+    fi
+    if [ -z "$pw" ]; then
+      if [ -n "$existing_pw" ]; then pw="$existing_pw";
+      else pw="$(gen_password)"; GENERATED_PANEL_PASSWORD="$pw"; fi
+    fi
+  fi
+  PANEL_LOGIN_EMAIL="$email"
+  set_env PANEL_EMAIL "$email"
+  set_env PANEL_PASSWORD "$pw"
+  set_env PANEL_BIND "0.0.0.0"
+  set_env PANEL_PORT "8790"
+  chmod 600 "$ENV_FILE"
+}
+print_panel_login(){
+  local ip; ip="$(hostname -I 2>/dev/null | awk '{print $1}')"; [ -n "$ip" ] || ip="<vps-ip>"
+  echo ""
+  echo "=================================================="
+  echo " Worker panel ready"
+  echo " URL:      http://$ip:8790"
+  [ -n "$PANEL_LOGIN_EMAIL" ] && echo " Email:    $PANEL_LOGIN_EMAIL"
+  if [ -n "$GENERATED_PANEL_PASSWORD" ]; then
+    echo " Password: $GENERATED_PANEL_PASSWORD   (auto-generated, save it now)"
+  else
+    echo " Password: (the password you entered / existing password)"
+  fi
+  echo "=================================================="
+  echo "Note: direct IP panel is HTTP (password not encrypted). Use a"
+  echo "trusted network / HTTPS proxy for production."
+}
+if [ "$LOGIN_ONLY" = 1 ]; then setup_panel_login; print_panel_login; exit 0; fi
 run(){ if [ "$DRY" = 1 ]; then echo "[dry-run] $*"; else "$@"; fi; }
 if [ "$DRY" = 0 ] && [ "$(id -u)" != 0 ]; then echo "Run as root: sudo bash install.sh" >&2; exit 1; fi
 echo "== ShopWorker install (dry-run=$DRY) =="
@@ -53,20 +163,6 @@ if [ ! -f "$ETC/worker.env" ]; then
     fi
   fi
 fi
-# Panel login: generate a password if the env has none (existing installs too).
-if [ "$DRY" = 0 ]; then
-  if ! grep -qE '^PANEL_PASSWORD=.+' "$ETC/worker.env"; then
-    PANEL_PW="$(openssl rand -hex 16)"
-    if grep -qE '^PANEL_PASSWORD=' "$ETC/worker.env"; then
-      sed -i "s|^PANEL_PASSWORD=.*|PANEL_PASSWORD=$PANEL_PW|" "$ETC/worker.env"
-    else
-      printf '\nPANEL_PASSWORD=%s\nPANEL_BIND=127.0.0.1\nPANEL_PORT=8790\n' "$PANEL_PW" >> "$ETC/worker.env"
-    fi
-    echo "Generated PANEL_PASSWORD in $ETC/worker.env (mode 600). Read it there to log in to the panel."
-  fi
-else
-  echo "[dry-run] ensure PANEL_PASSWORD in $ETC/worker.env (generate if missing)"
-fi
 run chown -R shopworker:shopworker "$APP"
 run chmod 700 "$ETC"; run chmod 600 "$ETC/worker.env"
 # Panel service restart: allow ONLY restarting ShopWorker's own units.
@@ -79,14 +175,17 @@ SUDOERS
 else
   echo "[dry-run] install scoped sudoers rule /etc/sudoers.d/shop-worker-panel (restart own units only)"
 fi
+setup_panel_login
+run chown -R shopworker:shopworker "$APP" 2>/dev/null || true
 for u in "$SRC_DIR"/systemd/*; do run install -m 644 "$u" /etc/systemd/system/; done
 run systemctl daemon-reload
 run systemctl enable --now shop-worker-translate shop-worker-api shop-worker-panel shop-worker-queue.timer
 run systemctl restart shop-worker-translate shop-worker-api shop-worker-panel
 if [ "$FIREWALL" = 1 ]; then
   run ufw allow 22/tcp
+  run ufw allow 8790/tcp
   if [ "$DRY" = 0 ]; then ufw --force enable >/dev/null; systemctl enable --now fail2ban >/dev/null 2>&1 || true; fi
 fi
 if [ "$DRY" = 0 ]; then bash "$SRC_DIR/scripts/healthcheck.sh" || true; fi
-echo "Panel: ssh -L 8790:127.0.0.1:8790 <user>@<worker> then open http://127.0.0.1:8790 (password: PANEL_PASSWORD in $ETC/worker.env)"
+print_panel_login
 echo "SHOP_WORKER_INSTALL_OK"

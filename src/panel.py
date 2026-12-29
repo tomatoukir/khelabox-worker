@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """ShopWorker worker panel — stdlib only, stateless, localhost-first.
 
-Login uses PANEL_PASSWORD (or PANEL_TOKEN, falling back to WORKER_TOKEN).
+Login uses PANEL_EMAIL + PANEL_PASSWORD when PANEL_EMAIL is set;
+password-only (PANEL_PASSWORD/PANEL_TOKEN/WORKER_TOKEN) otherwise.
 Sessions are signed, expiring cookies (no server-side session store, so a
 rebuilt worker needs no state). Secrets are never rendered: config is
 whitelisted + masked, logs are bounded + redacted, and the worker token is
@@ -46,7 +47,7 @@ def panel_url(path):
     return base_path() + path
 SECRET_KEYS = ("WORKER_TOKEN", "PANEL_PASSWORD", "PANEL_TOKEN",
                "PANEL_SESSION_SECRET", "SUPPLIER_CREDENTIAL_VALUE")
-CONFIG_KEYS = ("WORKER_BIND", "WORKER_API_PORT", "TRANSLATE_PORT", "PANEL_BIND",
+CONFIG_KEYS = ("PANEL_EMAIL", "WORKER_BIND", "WORKER_API_PORT", "TRANSLATE_PORT", "PANEL_BIND",
                "PANEL_PORT", "PANEL_BASE_PATH", "WORKER_TIMEZONE", "MAIN_SITE_URL", "TRANSLATE_URL",
                "ENABLE_SUPPLIER_PROXY", "SUPPLIER_CREDENTIAL_PARAM",
                "SUPPLIER_DAILY_BUDGET", "PANEL_ALLOW_RESTART")
@@ -60,6 +61,20 @@ def env(name, default=""):
 
 def panel_secret():
     return env("PANEL_PASSWORD") or env("PANEL_TOKEN") or env("WORKER_TOKEN")
+
+
+def panel_email():
+    return env("PANEL_EMAIL").strip().lower()
+
+
+def login_page(err=""):
+    email_field = ""
+    if panel_email():
+        email_field = ('<label>Email<input type="email" name="email" '
+                       'autocomplete="username" required autofocus></label>')
+    return PAGE.replace("__BODY__", LOGIN.replace("__BASE__", base_path())
+                        .replace("__EMAIL_FIELD__", email_field)
+                        .replace("__ERR__", err))
 
 
 def version():
@@ -544,8 +559,8 @@ LOGIN = """<div class="loginwrap"><div class="login">
 <div class="logo"><div class="tile">S<i></i></div><div><b style="color:#12211b">ShopWorker</b>
 <span style="color:#5b6f66">Worker Panel</span></div></div>
 <h2>Welcome back</h2><p class="mut">Sign in to manage this worker server.</p>__ERR__
-<form method="post" action="__BASE__/login"><label>Panel password
-<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+<form method="post" action="__BASE__/login">__EMAIL_FIELD__<label>Panel password
+<input type="password" name="password" autocomplete="current-password" required></label>
 <button>Log in</button></form></div></div>"""
 
 NAVICON = {
@@ -800,7 +815,7 @@ class Handler(BaseHTTPRequestHandler):
                     "Set PANEL_PASSWORD (or WORKER_TOKEN) in the worker env file, then restart "
                     "the panel service.</p></div>"), "text/html")
             else:
-                self.send_body(200, PAGE.replace("__BODY__", LOGIN.replace("__BASE__", base_path()).replace("__ERR__", "")), "text/html")
+                self.send_body(200, login_page(), "text/html")
         elif path == "/api/status":
             if not self.authed():
                 return self.send_body(401, {"ok": False, "error": "login required"})
@@ -835,10 +850,12 @@ class Handler(BaseHTTPRequestHandler):
             now = time.time()
             hits = [t for t in _attempts.get(ip, []) if now - t < 300]
             if len(hits) >= 10:
-                return self.send_body(429, PAGE.replace("__BODY__", LOGIN.replace("__BASE__", base_path()).replace(
-                    "__ERR__", '<p class="bad">Too many attempts — wait 5 minutes.</p>')), "text/html")
+                return self.send_body(429, login_page(
+                    '<p class="bad">Too many attempts — wait 5 minutes.</p>'), "text/html")
             given = str(body.get("password", ""))
-            if panel_secret() and hmac.compare_digest(given, panel_secret()):
+            given_email = str(body.get("email", "")).strip().lower()
+            email_ok = (not panel_email()) or hmac.compare_digest(given_email, panel_email())
+            if panel_secret() and email_ok and hmac.compare_digest(given, panel_secret()):
                 _attempts.pop(ip, None)
                 secure = "; Secure" if env("PANEL_COOKIE_SECURE") == "1" else ""
                 cookie = (f"sw_session={make_session()}; Path={base_path() or '/'}; HttpOnly; "
@@ -846,8 +863,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.redirect(panel_url("/"), {"Set-Cookie": cookie})
             hits.append(now)
             _attempts[ip] = hits
-            return self.send_body(401, PAGE.replace("__BODY__", LOGIN.replace("__BASE__", base_path()).replace(
-                "__ERR__", '<p class="bad">Wrong password.</p>')), "text/html")
+            return self.send_body(401, login_page(
+                '<p class="bad">Wrong email or password.</p>' if panel_email()
+                else '<p class="bad">Wrong password.</p>'), "text/html")
         if not self.authed():
             return self.send_body(401, {"ok": False, "error": "login required"})
         if not self.csrf_ok(body):

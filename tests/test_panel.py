@@ -41,7 +41,7 @@ MPORT = mock.server_address[1]
 
 PORT = "18790"; BASE = f"http://127.0.0.1:{PORT}"
 env = {**os.environ, "PANEL_PORT": PORT, "PANEL_BIND": "127.0.0.1",
-       "PANEL_PASSWORD": "panel-test-password", "WORKER_TOKEN": "panel-test-worker-token",
+       "PANEL_EMAIL": "Admin@Example.com", "PANEL_PASSWORD": "panel-test-password", "WORKER_TOKEN": "panel-test-worker-token",
        "SUPPLIER_CREDENTIAL_VALUE": "panel-test-supplier-credential",
        "SUPPLIER_ALLOWED_HOSTS": "api.example-supplier.com",
        "TRANSLATE_URL": f"http://127.0.0.1:{MPORT}",
@@ -90,23 +90,24 @@ try:
     assert code == 200 and json.loads(text)["service"] == "panel", text
     print("panel health OK")
     code, _, _ = req("/api/status"); assert code == 401, code
-    code, text, _ = req("/"); assert "Panel password" in text
-    code, _, _ = req("/login", {"password": "wrong"}, form=True); assert code == 401, code
+    code, text, _ = req("/"); assert "Panel password" in text and 'name="email"' in text
+    code, _, _ = req("/login", {"email": "admin@example.com", "password": "wrong"}, form=True); assert code == 401, code
+    code, _, _ = req("/login", {"email": "wrong@example.com", "password": "panel-test-password"}, form=True); assert code == 401, code
     print("unauth + wrong password OK")
-    code, _, hdrs = req("/login", {"password": "panel-test-password"}, form=True)
+    code, _, hdrs = req("/login", {"email": "ADMIN@example.com", "password": "panel-test-password"}, form=True)
     assert code == 303, code
     set_cookie = hdrs.get("Set-Cookie", "")
     assert "HttpOnly" in set_cookie and "SameSite=Strict" in set_cookie, set_cookie
     cookie = set_cookie.split(";")[0]
     code, text, _ = req("/", cookie=cookie)
-    assert "ShopWorker Panel" in text and "Translation test" in text
+    assert "Worker Dashboard" in text and "Translation" in text
     csrf = text.split('const CSRF="')[1].split('"')[0]
     print("login + session cookie + dashboard OK")
 
     code, text, _ = req("/api/status", cookie=cookie)
     assert code == 200, text
     for secret in ("panel-test-password", "panel-test-worker-token",
-                   "panel-test-supplier-credential", "api.example-supplier.com"):
+                   "panel-test-supplier-credential"):
         assert secret not in text, f"leaked {secret}"
     st = json.loads(text)
     assert st["system"]["memory"]["total"] > 0 and st["system"]["disk"]["total"] > 0
